@@ -5,7 +5,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "dev:intake": "eve dev --agent intake"
+    "dev:intake": "eve dev --agent intake",
+    "build": "eve build"
   },
   "license": "UNLICENSED",
   "type": "module",

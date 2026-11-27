@@ -19,12 +19,12 @@
   },
   "settings": {
     "event_subscriptions": {
-      "request_url": "https://REPLACE-WITH-DEPLOYMENT-HOST/eve/v1/slack",
+      "request_url": "https://REPLACE-WITH-DEPLOYMENT-HOST/eve/intake/v1/slack",
       "bot_events": ["app_mention", "message.im"]
     },
     "interactivity": {
       "is_enabled": true,
-      "request_url": "https://REPLACE-WITH-DEPLOYMENT-HOST/eve/v1/slack"
+      "request_url": "https://REPLACE-WITH-DEPLOYMENT-HOST/eve/intake/v1/slack"
     },
     "org_deploy_enabled": false,
     "socket_mode_enabled": false,
