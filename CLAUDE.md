@@ -47,7 +47,7 @@ Builders add the run and test commands here as they create them.
 | Check an agent compiles | `npx eve info --agent <planner\|intake\|structuring\|routing\|briefs\|ask>` |
 | Router tests only (C3, C5, I1, rule 10) | `npx vitest run tests/C3.test.ts tests/C5.test.ts tests/I1.test.ts tests/rule-10-prompt-order.test.ts` |
 
-Model routes: `lib/router/routes.json`, overridable by env (`LONGBOW_ROUTE_SMALL_MODEL`, `LONGBOW_ROUTE_LARGE_MODEL`, `LONGBOW_ROUTE_<ROUTE>_PROVIDER_ONLY`, `LONGBOW_AGENT_<AGENT>_ROUTE`, `LONGBOW_INFERENCE_REGION`; see `lib/router/config.ts`). Traces go to Supabase `traces` when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set; locally without them they print to the console; on Vercel without them every model call fails. eve memory is off: no agent has `memory.ts` or `memory/` (test C3 checks).
+Model routes: `lib/router/routes.json`, overridable by env (`LONGBOW_ROUTE_SMALL_MODEL`, `LONGBOW_ROUTE_LARGE_MODEL`, `LONGBOW_ROUTE_<ROUTE>_PROVIDER_ONLY`, `LONGBOW_AGENT_<AGENT>_ROUTE`, `LONGBOW_INFERENCE_REGION`; see `lib/router/config.ts`). Traces go to Supabase `traces` when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set; locally without them they print to the console; on Vercel without them every model call fails. Built-in eve tools are off on every agent (`defaultTools: false`); an agent's task adds only the tools it needs under `agent/tools/` and updates `ALLOWED_TOOLS` in `tests/tool-lockdown.test.ts`. eve memory is off: no agent has `memory.ts` or `memory/` (test C3 checks).
 
 ## Product rules (never break these)
 
