@@ -18,7 +18,7 @@ Copies of these docs live in `docs/` in this repository. When a task and a doc d
 | Layer | Choice |
 |---|---|
 | Agent runtime | eve, **memory off**. Agents: planner, intake, structuring, routing, briefs, ask |
-| Channel | Slack (`longbow-demo` workspace) via eve channels; 1:1 DMs only, no mixed-tier channels; demo in English |
+| Channel | Slack (`Longbow-Xdemo` workspace) via eve channels; 1:1 DMs only, no mixed-tier channels; demo in English |
 | Voice-to-text | Mistral Voxtral Mini Transcribe V2 (EU) with a context-bias word list of product terms and garage names; backup GPT-4o mini Transcribe via AI Gateway. Through `lib/router` like every model call |
 | Screen | Next.js on Vercel, one page, live updates |
 | Store | Supabase Postgres (EU region): market facts, plan, wholesalers, outlets, signals, patterns, actions, plays, standing rules, labels, traces. Tier walls as row-level security |

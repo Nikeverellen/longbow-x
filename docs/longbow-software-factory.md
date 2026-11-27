@@ -110,7 +110,7 @@ You run the factory from Slack; Board does the work underneath. [Board syncs Sla
 - **Keep Slack readable.** Agents post outcomes to Slack and keep working notes on the board only.
 - **Keep the channels private.** Everyone in a synced Slack channel reads what agents post there.
 - **Starting point.** Vercel's [factory template](https://github.com/vercel/board/tree/main/templates/factory) already connects a board, an agent and a sandbox, and takes requests from Slack and GitHub through to pull requests. Use it as the base instead of wiring this by hand.
-- **Not to be confused with the product's Slack.** The Vercel X prototype also uses Slack (`longbow-demo` workspace) as the channel for reps and owners. That is the product; this is the factory. Separate workspaces. This weekend the factory may run on Board alone, without Slack sync.
+- **Not to be confused with the product's Slack.** The Vercel X prototype also uses Slack (`Longbow-Xdemo` workspace) as the channel for reps and owners. That is the product; this is the factory. Separate workspaces. This weekend the factory may run on Board alone, without Slack sync.
 
 ## 6. Agent roles and house rules
 
