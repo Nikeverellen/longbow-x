@@ -39,6 +39,8 @@ export interface RouteCallOptions {
   sink?: TraceSink;
   modelFactory?: ModelFactory;
   now?: () => number;
+  /** Environment for provider keys; defaults to process.env. Tests pass their own. */
+  env?: Env;
 }
 
 export interface RoutedModel {
@@ -46,25 +48,67 @@ export interface RoutedModel {
   route: ResolvedRoute;
 }
 
+/**
+ * Our own provider keys, sent to AI Gateway as request-scoped BYOK credentials,
+ * so the provider bills our account. Keyed by the Gateway provider slug (the
+ * part of the model id before "/"). The key is read from the environment on
+ * each call and never written to a trace or a log.
+ */
+export const BYOK_ENV: Readonly<Record<string, string>> = {
+  mistral: "MISTRAL_API_KEY",
+};
+
+type Env = Record<string, string | undefined>;
+
+export class MissingProviderKeyError extends Error {
+  constructor(provider: string, envVar: string) {
+    super(`${envVar} is not set: the "${provider}" route must use our own key on Vercel`);
+    this.name = "MissingProviderKeyError";
+  }
+}
+
+/** BYOK credentials for a route's provider, or undefined when we have no key for it. */
+export function byokFor(
+  route: ResolvedRoute,
+  env: Env = process.env,
+): Record<string, Array<{ apiKey: string }>> | undefined {
+  const provider = route.model.split("/")[0]!;
+  const envVar = BYOK_ENV[provider];
+  if (!envVar) return undefined;
+  const apiKey = env[envVar]?.trim();
+  if (!apiKey) {
+    // On Vercel, never fall back to Gateway's own credentials for a provider we hold a key for.
+    if (env.VERCEL) throw new MissingProviderKeyError(provider, envVar);
+    return undefined;
+  }
+  return { [provider]: [{ apiKey }] };
+}
+
 /** Gateway provider options the router adds to every request. */
-export function gatewayOptionsFor(route: ResolvedRoute): Record<string, unknown> {
+export function gatewayOptionsFor(
+  route: ResolvedRoute,
+  env: Env = process.env,
+): Record<string, unknown> {
+  const byok = byokFor(route, env);
   return {
     inferenceRegion: { scope: "zone", geoRegion: route.inferenceRegion },
     ...(route.providerOnly ? { only: route.providerOnly } : {}),
+    ...(byok ? { byok } : {}),
   };
 }
 
 function withGatewayOptions(
   params: LanguageModelV4CallOptions,
   route: ResolvedRoute,
+  env: Env,
 ): LanguageModelV4CallOptions {
   const existing = (params.providerOptions ?? {}) as Record<string, Record<string, unknown>>;
   return {
     ...params,
     providerOptions: {
       ...existing,
-      // Router options win: the region cannot be dropped by a caller.
-      gateway: { ...(existing.gateway ?? {}), ...gatewayOptionsFor(route) },
+      // Router options win: the region and our key cannot be dropped by a caller.
+      gateway: { ...(existing.gateway ?? {}), ...gatewayOptionsFor(route, env) },
     } as LanguageModelV4CallOptions["providerOptions"],
   };
 }
@@ -126,7 +170,7 @@ export function routedModel(options: RouteCallOptions): RoutedModel {
     model: base,
     middleware: {
       specificationVersion: "v4",
-      transformParams: async ({ params }) => withGatewayOptions(params, route),
+      transformParams: async ({ params }) => withGatewayOptions(params, route, options.env ?? process.env),
       wrapGenerate: async ({ doGenerate }) => {
         const started = now();
         const result = await doGenerate();
