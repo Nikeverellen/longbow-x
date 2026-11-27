@@ -1,0 +1,9 @@
+# Supabase CLI config (local only; no project is linked from this repo).
+project_id = "longbow-x"
+
+[db]
+major_version = 17
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed/*.sql"]
