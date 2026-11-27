@@ -1,0 +1,27 @@
+{
+  "name": "longbow-x",
+  "version": "1.0.0",
+  "description": "The Vercel X prototype of Longbow: one Territory Plan, signals up, actions down.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "dev:intake": "eve dev --agent intake"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/provider": "^4.0.39",
+    "ai": "^7.0.183",
+    "eve": "^1.5.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  }
+}

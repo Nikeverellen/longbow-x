@@ -39,6 +39,16 @@ docs/                copies of the spec, test brief, task list
 
 Builders add the run and test commands here as they create them.
 
+| What | Command |
+|---|---|
+| Install | `npm install` (Node 24+) |
+| Unit tests | `npm test` |
+| Type check | `npm run typecheck` |
+| Check an agent compiles | `npx eve info --agent <planner\|intake\|structuring\|routing\|briefs\|ask>` |
+| Router tests only (C3, C5, I1, rule 10) | `npx vitest run tests/C3.test.ts tests/C5.test.ts tests/I1.test.ts tests/rule-10-prompt-order.test.ts` |
+
+Model routes: `lib/router/routes.json`, overridable by env (`LONGBOW_ROUTE_SMALL_MODEL`, `LONGBOW_ROUTE_LARGE_MODEL`, `LONGBOW_ROUTE_<ROUTE>_PROVIDER_ONLY`, `LONGBOW_AGENT_<AGENT>_ROUTE`, `LONGBOW_INFERENCE_REGION`; see `lib/router/config.ts`). Traces go to Supabase `traces` when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set; locally without them they print to the console; on Vercel without them every model call fails. eve memory is off: no agent has `memory.ts` or `memory/` (test C3 checks).
+
 ## Product rules (never break these)
 
 1. **Code counts, the model proposes, a person confirms.** Every number (market size, gap split, pattern count, baseline, target) is computed in code. The model never states a figure code did not produce.
