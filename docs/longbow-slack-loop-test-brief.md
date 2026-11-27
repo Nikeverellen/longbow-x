@@ -44,7 +44,7 @@ Slack replaces WhatsApp for this test only. eve serves the same agent on WhatsAp
 
 ## 3. Setup
 
-**Slack:** one demo workspace (`longbow-demo`), one Slack app ("Longbow"), four test users, each in a DM with the bot:
+**Slack:** one demo workspace (`Longbow-Xdemo`), one Slack app ("Longbow"), four test users, each in a DM with the bot:
 
 | Persona | Tier | Name in the demo | Language |
 |---|---|---|---|
