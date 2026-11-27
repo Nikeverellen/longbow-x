@@ -1,0 +1,70 @@
+# Longbow — Vercel X prototype
+
+Read this file first, every session. It is the house rules for every coding agent working in this repository.
+
+## What this repository is
+
+A small, new app that proves one loop for the Vercel X application: **the owner builds a Territory Plan from the market and approves it; what the channel hears flows up onto the plan's gaps; actions flow down.** It is not a port of the full Longbow prototype.
+
+- **What to build:** `longbow-vercel-x-prototype-spec.md` (Longbow project docs)
+- **What it must do, and the tests:** `longbow-slack-loop-test-brief.md`
+- **The task list:** `longbow-vx-board-tasks.md` (supersedes the spec's §7)
+- **How the factory works:** `longbow-software-factory.md`
+
+Copies of these docs live in `docs/` in this repository. When a task and a doc disagree, ask in the task thread.
+
+## Stack (what runs)
+
+| Layer | Choice |
+|---|---|
+| Agent runtime | eve, **memory off**. Agents: planner, intake, structuring, routing, briefs, ask |
+| Channel | Slack (`longbow-demo` workspace) via eve channels; 1:1 DMs only, no mixed-tier channels; demo in English |
+| Voice-to-text | Mistral Voxtral Mini Transcribe V2 (EU) with a context-bias word list of product terms and garage names; backup GPT-4o mini Transcribe via AI Gateway. Through `lib/router` like every model call |
+| Screen | Next.js on Vercel, one page, live updates |
+| Store | Supabase Postgres (EU region): market facts, plan, wholesalers, outlets, signals, patterns, actions, plays, standing rules, labels, traces. Tier walls as row-level security |
+| Models | Every call through `lib/router` (records model, prompt version, cost, journey ID). AI Gateway allowed for the demo with the inference region set on every request. Two routes, switchable by config: small model for structuring; larger model for planner, situation pack and briefs |
+
+## Folder layout
+
+```
+app/                 Next.js: the one screen and API routes
+agents/              eve agents: planner/ intake/ structuring/ routing/ briefs/ ask/
+lib/model/           deterministic model: sizing, gap split, capture vs target, pattern count (pure functions, unit-tested)
+lib/router/          model router + trace writer
+lib/db/              Supabase client and typed queries (incl. the four fixed ask-the-plan queries)
+supabase/            migrations/ and seed/ (fake data only)
+tests/               one file per test ID from the test brief (A1, B1, U1 …)
+docs/                copies of the spec, test brief, task list
+```
+
+Builders add the run and test commands here as they create them.
+
+## Product rules (never break these)
+
+1. **Code counts, the model proposes, a person confirms.** Every number (market size, gap split, pattern count, baseline, target) is computed in code. The model never states a figure code did not produce.
+2. **The plan comes first.** A signal is placed on a gap of a Live plan (coverage, share or spec). No Live plan: store the signal, never route it.
+3. **One comment never moves.** A pattern needs at least 3 distinct outlets within 4 weeks **and** a gap of the Live plan's target. Repeats from the same outlet do not count.
+4. **Detail stays home, the sum goes up.** Rep and wholesaler see their own outlets by name; the owner sees totals across wholesalers; the brand sees only the territory total, and only when it covers at least 3 outlets. One wholesaler never sees another.
+5. **Nothing is silently misfiled.** Low confidence on account or gap: list it for the owner, do not file it.
+6. **Gates live in code.** A standing rule is enforced by code before any send; the model is never the only thing holding it.
+7. **Answers come from SQL, not from the model.** Ask-the-plan maps a question to one of four fixed, parameterised queries; code validates parameters and runs them inside the asker's walls. The model never writes SQL.
+8. **Coach, never score.** Coaching goes only to the rep's own DM. No per-rep score, rank or rating exists in any table the owner or brand can query.
+9. **Every tap is a label.** Confirm, correct, approve, reject, change, file, send, drop, play used: stored with original output, change, who, model, prompt version, plan and journey ID. Rejects are kept.
+10. **Plan context first in every prompt, the new signal last** (caching order).
+
+## Data rules
+
+- **Fake data only.** No real Deltrian, WOC, PETRONAS or customer data in the repository, in prompts, in seed files, on Board or on Vercel. Real data waits for the data-handling note and tests B1–B3 and C3.
+- Secrets live in Vercel environment variables. Never commit keys. Never print them in logs, PRs or Board posts.
+- eve memory stays off. Nothing about personas, outlets or signals is stored outside our Postgres.
+
+## How we work
+
+- One task, one branch, one pull request. Branch name = task ID (`vx-05-intake`).
+- Claim only tasks marked ready on Board whose dependencies are done. Size L tasks are split before anyone claims them.
+- Every pull request links its Board task and contains: the preview link, the named test IDs with results, and a short "how to check" list.
+- Stuck after one honest attempt: post the question in the task thread and stop. Do not guess.
+- New dependency: one-line reason in the pull request.
+- **A person merges.** Agents claim, build, test and propose. Never merge, never change secrets, never touch production data.
+- **Board builds Longbow; it never runs it.** Product agents coordinate through Longbow's own store only.
+- If Board breaks, tasks move to GitHub issues.
