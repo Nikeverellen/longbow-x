@@ -1,0 +1,159 @@
+// Persona-to-tier mapping for the Slack front door (VX-01).
+//
+// Four personas from the test brief §3. Each one talks to Longbow only in a
+// 1:1 DM with the bot; no channel mixes tiers. Everything here is pure and
+// deterministic: no model call, no database.
+
+export type Tier = "brand" | "distributor" | "wholesaler";
+
+export type PersonaId = "marco" | "sandra" | "nicolas" | "brand_x";
+
+export interface Persona {
+  readonly id: PersonaId;
+  /** Name in the demo. */
+  readonly name: string;
+  /** Role, as the reply names it. */
+  readonly role: string;
+  readonly tier: Tier;
+  /** What the persona's walls are scoped to (used by later tasks for RLS). */
+  readonly scope: string;
+  readonly language: "en";
+}
+
+export const PERSONAS: Readonly<Record<PersonaId, Persona>> = {
+  marco: {
+    id: "marco",
+    name: "Marco",
+    role: "Sales rep",
+    tier: "distributor",
+    scope: "Zug & Luzern",
+    language: "en",
+  },
+  sandra: {
+    id: "sandra",
+    name: "Sandra",
+    role: "Account manager",
+    tier: "wholesaler",
+    scope: "AutoTeile Mitte AG",
+    language: "en",
+  },
+  nicolas: {
+    id: "nicolas",
+    name: "Nicolas",
+    role: "Territory owner",
+    tier: "distributor",
+    scope: "Switzerland × PCMO",
+    language: "en",
+  },
+  brand_x: {
+    id: "brand_x",
+    name: "Brand X",
+    role: "Brand manager",
+    tier: "brand",
+    scope: "OEM range",
+    language: "en",
+  },
+};
+
+/** Slack user ID → persona ID, as configured for the demo workspace. */
+export type PersonaDirectory = Readonly<Record<string, PersonaId>>;
+
+/**
+ * Reads the Slack user ID → persona map from `LONGBOW_SLACK_PERSONAS`,
+ * a JSON object such as `{"U0123ABCD":"marco"}`. Unknown persona IDs,
+ * duplicates of one persona, and malformed JSON are rejected, so a typo
+ * never gives someone the wrong tier.
+ */
+export function parsePersonaDirectory(raw: string | undefined): PersonaDirectory {
+  if (!raw || raw.trim() === "") return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("LONGBOW_SLACK_PERSONAS is not valid JSON");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("LONGBOW_SLACK_PERSONAS must be a JSON object of Slack user ID → persona ID");
+  }
+  const directory: Record<string, PersonaId> = {};
+  const seen = new Set<PersonaId>();
+  for (const [userId, personaId] of Object.entries(parsed)) {
+    if (!/^[UW][A-Z0-9]+$/.test(userId)) {
+      throw new Error(`LONGBOW_SLACK_PERSONAS: "${userId}" is not a Slack user ID`);
+    }
+    if (typeof personaId !== "string" || !(personaId in PERSONAS)) {
+      throw new Error(`LONGBOW_SLACK_PERSONAS: unknown persona "${String(personaId)}"`);
+    }
+    const id = personaId as PersonaId;
+    if (seen.has(id)) {
+      throw new Error(`LONGBOW_SLACK_PERSONAS: persona "${id}" is mapped twice`);
+    }
+    seen.add(id);
+    directory[userId] = id;
+  }
+  return directory;
+}
+
+export function resolvePersona(
+  directory: PersonaDirectory,
+  slackUserId: string | undefined,
+): Persona | undefined {
+  if (!slackUserId) return undefined;
+  const id = directory[slackUserId];
+  return id ? PERSONAS[id] : undefined;
+}
+
+const GREETING = /^\s*(hello|hi|hey|hallo|grüezi|gruezi|good (morning|afternoon|evening))\b/i;
+
+export function isGreeting(text: string): boolean {
+  return GREETING.test(text);
+}
+
+const TIER_LABEL: Readonly<Record<Tier, string>> = {
+  brand: "Brand",
+  distributor: "Distributor",
+  wholesaler: "Wholesaler",
+};
+
+export function greetingReply(persona: Persona): string {
+  return (
+    `Hello ${persona.name}. You're set up as *${persona.role}* ` +
+    `(${TIER_LABEL[persona.tier]} tier, ${persona.scope}). ` +
+    `This DM is just between you and Longbow.`
+  );
+}
+
+export const HOLDING_REPLY =
+  "Thanks. I can only say hello for now; notes, briefs and questions arrive in the next build.";
+
+export const DM_ONLY_REPLY =
+  "Longbow only works in a direct message, so nothing is shared across tiers. Send me a DM instead.";
+
+/** What the Slack channel does with one inbound message. */
+export type DmDecision =
+  | { readonly kind: "ignore"; readonly reason: "bot" | "edit" | "unknown_user" }
+  | { readonly kind: "reply"; readonly text: string; readonly persona?: Persona };
+
+export interface InboundMessage {
+  readonly userId: string | undefined;
+  readonly isBot: boolean;
+  readonly isEdit: boolean;
+  /** Slack `channel_type`: `im` for a 1:1 DM. */
+  readonly channelType: string | undefined;
+  readonly text: string;
+}
+
+/**
+ * Decides what Longbow does with a Slack message. Only a known persona in a
+ * 1:1 DM gets an answer about themselves. A mention in any shared place gets
+ * a pointer to the DM and nothing else, so no tier's data reaches a channel.
+ */
+export function decide(directory: PersonaDirectory, message: InboundMessage): DmDecision {
+  if (message.isBot) return { kind: "ignore", reason: "bot" };
+  if (message.isEdit) return { kind: "ignore", reason: "edit" };
+  if (message.channelType !== "im") return { kind: "reply", text: DM_ONLY_REPLY };
+  const persona = resolvePersona(directory, message.userId);
+  if (!persona) return { kind: "ignore", reason: "unknown_user" };
+  if (isGreeting(message.text)) return { kind: "reply", text: greetingReply(persona), persona };
+  return { kind: "reply", text: HOLDING_REPLY, persona };
+}
