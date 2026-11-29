@@ -60,6 +60,26 @@ export interface Draft {
   readonly model: string;
 }
 
+/** Which step of building the plan failed, so the cause shows in logs and in Slack. */
+export type BuildStep = "load_plan" | "load_facts" | "numbers" | "model" | "save";
+
+export class PlanBuildStepError extends Error {
+  constructor(readonly step: BuildStep, override readonly cause: unknown) {
+    super(`plan build failed at ${step}`);
+    this.name = "PlanBuildStepError";
+  }
+}
+
+async function step<T>(name: BuildStep, run: () => Promise<T> | T): Promise<T> {
+  try {
+    return await run();
+  } catch (e) {
+    // Our own refusals keep their meaning; anything else is tagged with its step.
+    if (e instanceof PlanFlowError || e instanceof PlanTextRejected || e instanceof PlanBuildStepError) throw e;
+    throw new PlanBuildStepError(name, e);
+  }
+}
+
 export class PlanFlowError extends Error {
   constructor(message: string) {
     super(message);
@@ -70,12 +90,12 @@ export class PlanFlowError extends Error {
 const BUILD_INPUT = "Write the plan summary and the three priorities from the fact sheet.";
 
 export async function buildDraft(deps: FlowDeps, planId = DEMO_PLAN_ID, instruction?: string): Promise<Draft> {
-  const plan = await deps.store.loadPlan(planId);
+  const plan = await step("load_plan", () => deps.store.loadPlan(planId));
   if (!plan) throw new PlanFlowError(`plan ${planId} not found`);
   if (plan.status !== "open") throw new PlanFlowError(`the plan is ${plan.status}, not open`);
 
-  const facts = await deps.store.loadFacts(plan.territory_id);
-  const numbers = computePlanNumbers(plan.territory_id, facts, plan.target_capture);
+  const facts = await step("load_facts", () => deps.store.loadFacts(plan.territory_id));
+  const numbers = await step("numbers", () => computePlanNumbers(plan.territory_id, facts, plan.target_capture));
   const sheet = factSheet(numbers);
   const context = planContext(TERRITORY_NAME, sheet);
   const journeyId = (deps.newJourneyId ?? (() => `J-plan-${crypto.randomUUID()}`))();
@@ -88,7 +108,9 @@ export async function buildDraft(deps: FlowDeps, planId = DEMO_PLAN_ID, instruct
   let written: WrittenPlan | undefined;
   let answeredBy = "";
   for (let attempt = 0; attempt < 2 && !written; attempt++) {
-    const answer = await model({ instructions: PLANNER_INSTRUCTIONS, planContext: context, newInput, journeyId });
+    const answer = await step("model", () =>
+      model({ instructions: PLANNER_INSTRUCTIONS, planContext: context, newInput, journeyId }),
+    );
     answeredBy = answer.model;
     try {
       written = acceptDraft(answer.text, sheet);
@@ -105,7 +127,7 @@ export async function buildDraft(deps: FlowDeps, planId = DEMO_PLAN_ID, instruct
   };
   split.spec = roundTo(1 - split.coverage - split.share, 4);
 
-  const saved = await deps.store.saveDraft(planId, {
+  const saved = await step("save", () => deps.store.saveDraft(planId, {
     summary: written!.summary,
     priorities: written!.priorities,
     numbers: { ...numbers, summaryTemplate: written!.summaryTemplate },
@@ -113,7 +135,7 @@ export async function buildDraft(deps: FlowDeps, planId = DEMO_PLAN_ID, instruct
     model: answeredBy,
     promptVersion: PLANNER_PROMPT_VERSION,
     journeyId,
-  });
+  }));
   if (!saved) throw new PlanFlowError("the plan stopped being open while the draft was written");
   return { planId, journeyId, numbers, written: written!, model: answeredBy };
 }
