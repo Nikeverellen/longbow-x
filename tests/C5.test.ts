@@ -96,7 +96,7 @@ describe("C5 traces and router", () => {
       journey_id: "J-TEST-0002",
       agent: "briefs",
       route: "large",
-      model: "mistral/mistral-large-latest",
+      model: "mistral/mistral-small-latest",
       prompt_version: "briefs/v1",
       cost_usd: 0.0031,
     });
