@@ -66,7 +66,7 @@ describe("C5 traces and router", () => {
       journey_id: "J-TEST-0001",
       agent: "structuring",
       route: "small",
-      model: "mistral/mistral-small",
+      model: "mistral/mistral-small-latest",
       prompt_version: "structuring/v1",
       input_tokens: 120,
       output_tokens: 30,
@@ -96,7 +96,7 @@ describe("C5 traces and router", () => {
       journey_id: "J-TEST-0002",
       agent: "briefs",
       route: "large",
-      model: "mistral/mistral-large-4",
+      model: "mistral/mistral-large-latest",
       prompt_version: "briefs/v1",
       cost_usd: 0.0031,
     });
@@ -118,12 +118,14 @@ describe("C5 traces and router", () => {
     await generateText({ model, prompt: "fake" });
     expect(sink.rows[0]!.cost_usd).toBe(4);
 
+    const noPrices = structuredClone(config);
+    noPrices.routes.small.pricePerMillionTokensUsd = null;
     const unpriced = new InMemoryTraceSink();
     const { model: m2 } = routedModel({
       agent: "ask",
       journeyId: "J-TEST-0004",
       promptVersion: "ask/v1",
-      config,
+      config: noPrices,
       sink: unpriced,
       modelFactory: mockFactory().factory,
     });
@@ -147,7 +149,7 @@ describe("C5 traces and router", () => {
       journey_id: "J-TEST-0005",
       agent: "planner",
       route: "large",
-      model: "mistral/mistral-large-4",
+      model: "mistral/mistral-large-latest",
       prompt_version: "planner/v1",
       input_tokens: 10,
       output_tokens: 5,

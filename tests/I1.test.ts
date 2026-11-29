@@ -17,9 +17,9 @@ import { mockFactory } from "./helpers/mock-models";
 describe("I1 swap the model by config", () => {
   it("default routes: structuring small; planner, routing (situation pack) and briefs large", () => {
     const config = loadRouterConfig({ env: {} });
-    expect(resolveRoute("structuring", config)).toMatchObject({ route: "small", model: "mistral/mistral-small" });
+    expect(resolveRoute("structuring", config)).toMatchObject({ route: "small", model: "mistral/mistral-small-latest" });
     for (const agent of ["planner", "routing", "briefs"] as const) {
-      expect(resolveRoute(agent, config)).toMatchObject({ route: "large", model: "mistral/mistral-large-4" });
+      expect(resolveRoute(agent, config)).toMatchObject({ route: "large", model: "mistral/mistral-large-latest" });
     }
   });
 
@@ -47,7 +47,7 @@ describe("I1 swap the model by config", () => {
     const sent = mocks.models.get("deepseek/deepseek-v4-pro")!.doGenerateCalls[0]!;
     expect(sent.providerOptions?.gateway).toMatchObject({ only: ["baseten"] });
     // The large route is untouched.
-    expect(resolveRoute("planner", config).model).toBe("mistral/mistral-large-4");
+    expect(resolveRoute("planner", config).model).toBe("mistral/mistral-large-latest");
   });
 
   it("the config file switches a route, and an agent can be moved to another route", () => {
@@ -91,7 +91,7 @@ describe("I1 swap the model by config", () => {
     const s = streamText({ model, prompt: "fake" });
     await s.text;
 
-    const mock = mocks.models.get("mistral/mistral-large-4")!;
+    const mock = mocks.models.get("mistral/mistral-large-latest")!;
     expect(mock.doGenerateCalls[0]!.providerOptions?.gateway).toMatchObject({ tags: ["demo"] });
     expect(mock.doStreamCalls[0]!.providerOptions?.gateway ?? {}).not.toHaveProperty("inferenceRegion");
   });

@@ -80,7 +80,7 @@ How it is *built* (Board, builders, sandbox) is in `longbow-software-factory.md`
 | Channel | **Slack** via eve channels; demo in **English** |
 | Screen | **Next.js on Vercel**, live updates |
 | Store | Supabase Postgres (EU region): market facts, plan, signals, patterns, actions, plays, standing rules, traces, labels; tier walls as row-level security |
-| Models | Through our router (through AI Gateway; no inference-region requirement). Small open model (e.g. Mistral Small) for structuring; larger model (e.g. Mistral Large) for planner, situation pack and briefs; one route switchable to the DeepSeek deployment on Baseten (test I1) |
+| Models | Through our router: Mistral called directly with our key, other providers through AI Gateway. Small open model (e.g. Mistral Small) for structuring; larger model (e.g. Mistral Large) for planner, situation pack and briefs; one route switchable to the DeepSeek deployment on Baseten (test I1) |
 | Voice-to-text | **First choice: Mistral Voxtral Mini Transcribe V2** (about $0.003/min), with a context-bias word list of product terms and outlet names (0W-20, dexos2, DX2, garage names); context biasing is optimised for English. **Backup: GPT-4o mini Transcribe via AI Gateway** (no extra account). Same router, same trace row. Decide on the first run of test I3 |
 | Data | Fake data only |
 
