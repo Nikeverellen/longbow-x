@@ -4,7 +4,7 @@
  * In scope (VX-03): structuring on the small route, planner / situation pack /
  * briefs on the large route; switching a route by config file or environment
  * variable changes the model with no code change; the trace shows which model
- * answered; the AI Gateway inference region is set on every request.
+ * answered.
  * Out of scope: rerunning A1 on the switched route and comparing results (needs
  * the full loop), and a live call to the Baseten DeepSeek deployment.
  */
@@ -72,7 +72,7 @@ describe("I1 swap the model by config", () => {
     expect(sink.rows[0]!.model).toBe("mistral/mistral-large-4-2611");
   });
 
-  it("the EU inference region is set on every request, generate and stream, and a caller cannot drop it", async () => {
+  it("no inference region is pinned; caller gateway options pass through, generate and stream", async () => {
     const config = loadRouterConfig({ env: {} });
     const mocks = mockFactory();
     const { model } = routedModel({
@@ -86,20 +86,18 @@ describe("I1 swap the model by config", () => {
     await generateText({
       model,
       prompt: "fake",
-      providerOptions: { gateway: { inferenceRegion: { scope: "global" }, tags: ["demo"] } },
+      providerOptions: { gateway: { tags: ["demo"] } },
     });
     const s = streamText({ model, prompt: "fake" });
     await s.text;
 
     const mock = mocks.models.get("mistral/mistral-large-4")!;
-    const region = { scope: "zone", geoRegion: "eu" };
-    expect(mock.doGenerateCalls[0]!.providerOptions?.gateway).toMatchObject({ inferenceRegion: region, tags: ["demo"] });
-    expect(mock.doStreamCalls[0]!.providerOptions?.gateway).toMatchObject({ inferenceRegion: region });
+    expect(mock.doGenerateCalls[0]!.providerOptions?.gateway).toMatchObject({ tags: ["demo"] });
+    expect(mock.doStreamCalls[0]!.providerOptions?.gateway ?? {}).not.toHaveProperty("inferenceRegion");
   });
 
   it("an invalid switch fails loudly before any call", () => {
     expect(() => loadRouterConfig({ env: { LONGBOW_ROUTE_SMALL_MODEL: "not a model id" } })).toThrow();
-    expect(() => loadRouterConfig({ env: { LONGBOW_INFERENCE_REGION: "mars" } })).toThrow();
     expect(() => loadRouterConfig({ env: { LONGBOW_AGENT_PLANNER_ROUTE: "medium" } })).toThrow();
   });
 });

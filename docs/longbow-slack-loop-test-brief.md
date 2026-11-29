@@ -181,7 +181,7 @@ agents/
 
 | # | Test | Pass if |
 |---|---|---|
-| I1 | Swap the model by config | Structuring on a small open model (e.g. Mistral Small, EU endpoint), planner, situation pack and briefs on a larger one (e.g. Mistral Large); then switch one route to the DeepSeek deployment on Baseten and rerun A1. Same results; the trace shows which model answered. If AI Gateway is used, the inference region is set on every request |
+| I1 | Swap the model by config | Structuring on a small open model (e.g. Mistral Small), planner, situation pack and briefs on a larger one (e.g. Mistral Large); then switch one route to the DeepSeek deployment on Baseten and rerun A1. Same results; the trace shows which model answered. |
 | I2 | Speed per step | A1 run 10 times: time per agent step at P50 and P90 recorded from the traces; the 30-second summary target holds at P90 |
 | I3 | Product terms in speech | 10 English voice notes naming "0W-20", "dexos2", "DX2" and garage names (Müller, Kälin, Rossi): 9 of 10 transcribed right. Run on the first-choice voice-to-text model and, if it fails, on the backup (spec §5). |
 

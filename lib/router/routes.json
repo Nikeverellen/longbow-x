@@ -1,6 +1,5 @@
 {
   "$comment": "Model routes for every Longbow model call. Change a model here, or override it with an environment variable (see lib/router/config.ts), never in code. Prices are optional: when AI Gateway reports a cost, that cost is used; otherwise cost is computed from these prices; with neither, cost_usd stays null.",
-  "inferenceRegion": "eu",
   "routes": {
     "small": {
       "model": "mistral/mistral-small",

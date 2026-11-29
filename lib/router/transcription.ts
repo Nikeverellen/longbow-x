@@ -1,7 +1,7 @@
 /**
  * Extension point for voice-to-text (VX-05b, test I3). Not built yet.
  *
- * Plan (spec §5): first choice Mistral Voxtral Mini Transcribe V2 (EU) with a
+ * Plan (spec §5): first choice Mistral Voxtral Mini Transcribe V2 with a
  * context-bias word list (0W-20, dexos2, DX2, garage names); backup GPT-4o mini
  * Transcribe via AI Gateway. It goes through this router like every model call:
  * add a "transcribe" route to routes.json, call it from here, and write the same

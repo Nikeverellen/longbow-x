@@ -8,7 +8,6 @@
  *   LONGBOW_ROUTE_SMALL_PROVIDER_ONLY / ..._LARGE_PROVIDER_ONLY  comma list, e.g. "baseten"
  *   LONGBOW_ROUTE_SMALL_CONTEXT_WINDOW / ..._LARGE_CONTEXT_WINDOW integer tokens
  *   LONGBOW_AGENT_<AGENT>_ROUTE                                  "small" | "large"
- *   LONGBOW_INFERENCE_REGION                                     "eu" | "us" | "au" | "jp"
  */
 import { z } from "zod";
 import routesFile from "./routes.json";
@@ -19,8 +18,6 @@ export type AgentName = (typeof AGENTS)[number];
 export const ROUTES = ["small", "large"] as const;
 export type RouteName = (typeof ROUTES)[number];
 
-export const INFERENCE_REGIONS = ["eu", "us", "au", "jp"] as const;
-export type InferenceRegion = (typeof INFERENCE_REGIONS)[number];
 
 const priceSchema = z
   .object({
@@ -40,7 +37,6 @@ const routeSchema = z.object({
 export type RouteConfig = z.infer<typeof routeSchema>;
 
 const configSchema = z.object({
-  inferenceRegion: z.enum(INFERENCE_REGIONS),
   routes: z.object({ small: routeSchema, large: routeSchema }),
   agents: z.object({
     planner: z.enum(ROUTES),
@@ -57,9 +53,6 @@ type Env = Record<string, string | undefined>;
 
 function applyEnv(raw: RouterConfig, env: Env): RouterConfig {
   const out: RouterConfig = structuredClone(raw);
-  if (env.LONGBOW_INFERENCE_REGION) {
-    out.inferenceRegion = env.LONGBOW_INFERENCE_REGION as InferenceRegion;
-  }
   for (const route of ROUTES) {
     const prefix = `LONGBOW_ROUTE_${route.toUpperCase()}_`;
     const model = env[`${prefix}MODEL`];
@@ -104,7 +97,6 @@ function stripComments(value: unknown): unknown {
 export interface ResolvedRoute extends RouteConfig {
   agent: AgentName;
   route: RouteName;
-  inferenceRegion: InferenceRegion;
 }
 
 /** Which route and model an agent uses under the given config. */
@@ -114,5 +106,5 @@ export function resolveRoute(
   routeOverride?: RouteName,
 ): ResolvedRoute {
   const route = routeOverride ?? config.agents[agent];
-  return { ...config.routes[route], agent, route, inferenceRegion: config.inferenceRegion };
+  return { ...config.routes[route], agent, route };
 }
