@@ -35,13 +35,13 @@ describe("Mistral direct", () => {
   it("both default routes are Mistral, called directly", () => {
     const config = loadRouterConfig({ env: {} });
     expect(resolveRoute("structuring", config).model).toBe("mistral/mistral-small-latest");
-    expect(resolveRoute("planner", config).model).toBe("mistral/mistral-large-latest");
+    expect(resolveRoute("planner", config)).toMatchObject({ route: "large", model: "mistral/mistral-small-latest" });
   });
 
   it("cost comes from the list prices in routes.json when the provider reports none", () => {
     const route = resolveRoute("planner", loadRouterConfig({ env: {} }));
     const usage = { inputTokens: { total: 1_000_000 }, outputTokens: { total: 1_000_000 } } as Parameters<typeof costOf>[0];
-    expect(costOf(usage, undefined, route)).toBeCloseTo(0.5 + 1.5, 9);
+    expect(costOf(usage, undefined, route)).toBeCloseTo(0.15 + 0.6, 9);
   });
 
   it("the key never appears in the trace row", async () => {

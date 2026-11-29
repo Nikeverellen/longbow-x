@@ -1,5 +1,5 @@
 {
-  "$comment": "Model routes for every Longbow model call. Change a model here, or override it with an environment variable (see lib/router/config.ts), never in code. mistral/* models are called directly on Mistral's API with MISTRAL_API_KEY; other providers go through AI Gateway. Cost: AI Gateway's reported cost when there is one, otherwise these list prices (USD per million tokens, Mistral's published rates as listed on AI Gateway on 30 Nov 2026).",
+  "$comment": "Model routes for every Longbow model call. Change a model here, or override it with an environment variable (see lib/router/config.ts), never in code. mistral/* models are called directly on Mistral's API with MISTRAL_API_KEY; other providers go through AI Gateway. Cost: AI Gateway's reported cost when there is one, otherwise these list prices (USD per million tokens, Mistral's published rates as listed on AI Gateway on 30 Nov 2026). The large route runs mistral-small-latest for now: mistral-large-latest is not in our Mistral subscription tier (HTTP 403, 30 Nov 2026).",
   "routes": {
     "small": {
       "model": "mistral/mistral-small-latest",
@@ -11,12 +11,12 @@
       }
     },
     "large": {
-      "model": "mistral/mistral-large-latest",
+      "model": "mistral/mistral-small-latest",
       "contextWindowTokens": 262144,
       "providerOnly": null,
       "pricePerMillionTokensUsd": {
-        "input": 0.5,
-        "output": 1.5
+        "input": 0.15,
+        "output": 0.6
       }
     }
   },
