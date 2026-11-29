@@ -2,7 +2,7 @@
  * The router: every Longbow model call goes through `routedModel` (or the
  * helpers built on it). It
  *   - picks the model for the agent's route from config (config.ts),
- *   - sets the AI Gateway inference region on every request,
+ *   - adds our provider keys (BYOK) and any provider restriction to the request,
  *   - writes one trace row per call: journey ID, agent, route, the model that
  *     answered, prompt version, tokens, cost, latency.
  */
@@ -91,7 +91,6 @@ export function gatewayOptionsFor(
 ): Record<string, unknown> {
   const byok = byokFor(route, env);
   return {
-    inferenceRegion: { scope: "zone", geoRegion: route.inferenceRegion },
     ...(route.providerOnly ? { only: route.providerOnly } : {}),
     ...(byok ? { byok } : {}),
   };
@@ -107,7 +106,7 @@ function withGatewayOptions(
     ...params,
     providerOptions: {
       ...existing,
-      // Router options win: the region and our key cannot be dropped by a caller.
+      // Router options win: our key and provider restriction cannot be dropped by a caller.
       gateway: { ...(existing.gateway ?? {}), ...gatewayOptionsFor(route, env) },
     } as LanguageModelV4CallOptions["providerOptions"],
   };

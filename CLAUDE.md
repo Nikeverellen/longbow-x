@@ -19,10 +19,10 @@ Copies of these docs live in `docs/` in this repository. When a task and a doc d
 |---|---|
 | Agent runtime | eve, **memory off**. Agents: planner, intake, structuring, routing, briefs, ask |
 | Channel | Slack (`Longbow-Xdemo` workspace) via eve channels; 1:1 DMs only, no mixed-tier channels; demo in English |
-| Voice-to-text | Mistral Voxtral Mini Transcribe V2 (EU) with a context-bias word list of product terms and garage names; backup GPT-4o mini Transcribe via AI Gateway. Through `lib/router` like every model call |
+| Voice-to-text | Mistral Voxtral Mini Transcribe V2 with a context-bias word list of product terms and garage names; backup GPT-4o mini Transcribe via AI Gateway. Through `lib/router` like every model call |
 | Screen | Next.js on Vercel, one page, live updates |
 | Store | Supabase Postgres (EU region): market facts, plan, wholesalers, outlets, signals, patterns, actions, plays, standing rules, labels, traces. Tier walls as row-level security |
-| Models | Every call through `lib/router` (records model, prompt version, cost, journey ID). AI Gateway allowed for the demo with the inference region set on every request. Two routes, switchable by config: small model for structuring; larger model for planner, situation pack and briefs |
+| Models | Every call through `lib/router` (records model, prompt version, cost, journey ID). AI Gateway allowed; no inference-region pin. Two routes, switchable by config: small model for structuring; larger model for planner, situation pack and briefs |
 
 ## Folder layout
 
@@ -48,7 +48,7 @@ Builders add the run and test commands here as they create them.
 | Router tests only (C3, C5, I1, rule 10) | `npx vitest run tests/C3.test.ts tests/C5.test.ts tests/I1.test.ts tests/rule-10-prompt-order.test.ts` |
 | Run the intake agent locally (Slack channel) | `npm run dev:intake` (needs `.env.local`, see `.env.example`) |
 
-Model routes: `lib/router/routes.json`, overridable by env (`LONGBOW_ROUTE_SMALL_MODEL`, `LONGBOW_ROUTE_LARGE_MODEL`, `LONGBOW_ROUTE_<ROUTE>_PROVIDER_ONLY`, `LONGBOW_AGENT_<AGENT>_ROUTE`, `LONGBOW_INFERENCE_REGION`; see `lib/router/config.ts`). Mistral calls go through AI Gateway with our own `MISTRAL_API_KEY` sent as a request-scoped BYOK credential (Mistral bills us; no Gateway setting); on Vercel a Mistral call without the key fails (see `BYOK_ENV` in `lib/router/model.ts`). Traces go to Supabase `traces` when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set; locally without them they print to the console; on Vercel without them every model call fails. Built-in eve tools are off on every agent (`defaultTools: false`); an agent's task adds only the tools it needs under `agent/tools/` and updates `ALLOWED_TOOLS` in `tests/tool-lockdown.test.ts`. eve memory is off: no agent has `memory.ts` or `memory/` (test C3 checks).
+Model routes: `lib/router/routes.json`, overridable by env (`LONGBOW_ROUTE_SMALL_MODEL`, `LONGBOW_ROUTE_LARGE_MODEL`, `LONGBOW_ROUTE_<ROUTE>_PROVIDER_ONLY`, `LONGBOW_AGENT_<AGENT>_ROUTE`; see `lib/router/config.ts`). Mistral calls go through AI Gateway with our own `MISTRAL_API_KEY` sent as a request-scoped BYOK credential (Mistral bills us; no Gateway setting); on Vercel a Mistral call without the key fails (see `BYOK_ENV` in `lib/router/model.ts`). Traces go to Supabase `traces` when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set; locally without them they print to the console; on Vercel without them every model call fails. Built-in eve tools are off on every agent (`defaultTools: false`); an agent's task adds only the tools it needs under `agent/tools/` and updates `ALLOWED_TOOLS` in `tests/tool-lockdown.test.ts`. eve memory is off: no agent has `memory.ts` or `memory/` (test C3 checks).
 
 Plan numbers: `computePlanNumbers(territoryId, marketFacts, targetCapture)` in `lib/model/plan.ts`, a port of the full Longbow repo's `server/src/longbow/sizing.py`; every figure carries its source (seed fact id, code, or target). Tests A7 and G2 check parity with the Python original and the 20/30/50 split on the seed.
 

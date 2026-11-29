@@ -28,14 +28,12 @@ function call(env: Record<string, string | undefined>, configEnv: Record<string,
 }
 
 describe("Mistral key as request-scoped BYOK", () => {
-  it("sends MISTRAL_API_KEY with a generate call, next to the EU region pin", async () => {
+  it("sends MISTRAL_API_KEY with a generate call, with no region pin", async () => {
     const { model, route, sink, mocks } = call({ MISTRAL_API_KEY: FAKE_KEY });
     await generateText({ model, prompt: "fake note" });
     const sent = mocks.models.get(route.model)!.doGenerateCalls[0]!;
-    expect(sent.providerOptions?.gateway).toMatchObject({
-      inferenceRegion: { scope: "zone", geoRegion: "eu" },
-      byok: { mistral: [{ apiKey: FAKE_KEY }] },
-    });
+    expect(sent.providerOptions?.gateway).toMatchObject({ byok: { mistral: [{ apiKey: FAKE_KEY }] } });
+    expect(sent.providerOptions?.gateway).not.toHaveProperty("inferenceRegion");
     expect(sink.rows).toHaveLength(1);
   });
 
