@@ -17,6 +17,7 @@ import {
   BUILD_COMMAND,
   CHANGE_ACTION,
   OWNER,
+  PlanBuildStepError,
   PlanFlowError,
   applyChange,
   approvePlan,
@@ -60,10 +61,35 @@ async function say(slack: SlackApi, m: DmMessage, text: string, extra: Record<st
   });
 }
 
+/**
+ * A short, safe description of a failure: the step, the error's class, an
+ * HTTP status if it has one, and the first line of its message with anything
+ * that looks like a credential removed. Never the prompt, never a key.
+ */
+export function describeFailure(e: unknown): { step: string; error: string; status?: number; message: string } {
+  const step = e instanceof PlanBuildStepError ? e.step : "build";
+  let inner = e instanceof PlanBuildStepError ? e.cause : e;
+  // The AI SDK wraps retried failures; the last attempt's error says what happened.
+  const last = (inner as { lastError?: unknown } | null)?.lastError;
+  if (last) inner = last;
+  const err = inner instanceof Error ? inner : new Error(String(inner));
+  const status = (err as { statusCode?: unknown; status?: unknown }).statusCode ?? (err as { status?: unknown }).status;
+  const message = (err.message.split("\n")[0] ?? "")
+    .replace(/(sk|sb|pk)[-_][A-Za-z0-9_-]{8,}/g, "[redacted]")
+    .replace(/eyJ[A-Za-z0-9._-]{10,}/g, "[redacted]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]")
+    .slice(0, 300);
+  return { step, error: err.name, ...(typeof status === "number" ? { status } : {}), message };
+}
+
 function failureText(e: unknown): string {
   if (e instanceof PlanTextRejected) return "I couldn't write the plan text without inventing figures, so nothing was saved. Try again.";
   if (e instanceof PlanFlowError) return `I couldn't build the plan: ${e.message}.`;
-  return "Something went wrong building the plan; nothing was saved.";
+  const d = describeFailure(e);
+  // Runtime log for the operator: where it broke and how, nothing sensitive.
+  console.error(`[plan] build failed ${JSON.stringify(d)}`);
+  const status = d.status ? `, HTTP ${d.status}` : "";
+  return `Something went wrong building the plan (step: ${d.step}, ${d.error}${status}); nothing was saved.`;
 }
 
 /** Handles one inbound message. Returns what it did, for the tests. */
