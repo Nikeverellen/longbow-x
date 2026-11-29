@@ -1,0 +1,158 @@
+// What Longbow does with a Slack DM or button click, as plain functions the
+// channel calls (and the tests call with a fake Slack). No model turn starts
+// here: replies are code, and the planner's one model call goes through
+// lib/router.
+
+import {
+  DM_ONLY_REPLY,
+  decide,
+  replyPlacement,
+  resolvePersona,
+  type InboundMessage,
+  type PersonaDirectory,
+} from "../../../../lib/personas";
+import type { PlanStore } from "../../../../lib/db/plan-store";
+import {
+  APPROVE_ACTION,
+  BUILD_COMMAND,
+  CHANGE_ACTION,
+  OWNER,
+  PlanFlowError,
+  applyChange,
+  approvePlan,
+  buildDraft,
+  changePending,
+  draftMessage,
+  parseButtonValue,
+  requestChange,
+  type PlannerModel,
+} from "../../../planner/agent/lib/plan-flow";
+import { PlanTextRejected } from "../../../planner/agent/lib/plan-writer";
+
+export interface SlackApi {
+  request(operation: string, body: unknown): Promise<unknown>;
+}
+
+export interface DmDeps {
+  readonly directory: PersonaDirectory;
+  /** Created on first use, so a missing env var only matters when the plan is used. */
+  readonly store: () => PlanStore;
+  readonly model?: PlannerModel;
+}
+
+export interface DmMessage extends InboundMessage {
+  readonly channelId: string;
+  readonly ts: string;
+  readonly threadTs?: string;
+}
+
+export const NOT_OWNER_REPLY = "Only the territory owner can build or approve the plan.";
+export const BUILDING_REPLY = "Building the plan from the market facts…";
+export const CHANGE_PROMPT = "What should change? Reply here in one message and I'll redraft the plan.";
+
+async function say(slack: SlackApi, m: DmMessage, text: string, extra: Record<string, unknown> = {}) {
+  const inThread = replyPlacement(m.channelType, m.ts, m.threadTs) === "thread";
+  await slack.request("chat.postMessage", {
+    channel: m.channelId,
+    text,
+    ...(inThread ? { thread_ts: m.threadTs ?? m.ts } : {}),
+    ...extra,
+  });
+}
+
+function failureText(e: unknown): string {
+  if (e instanceof PlanTextRejected) return "I couldn't write the plan text without inventing figures, so nothing was saved. Try again.";
+  if (e instanceof PlanFlowError) return `I couldn't build the plan: ${e.message}.`;
+  return "Something went wrong building the plan; nothing was saved.";
+}
+
+/** Handles one inbound message. Returns what it did, for the tests. */
+export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage): Promise<string> {
+  const persona = m.channelType === "im" && !m.isBot && !m.isEdit ? resolvePersona(deps.directory, m.userId) : undefined;
+
+  if (persona && BUILD_COMMAND.test(m.text)) {
+    if (persona.id !== OWNER) {
+      await say(slack, m, NOT_OWNER_REPLY);
+      return "refused_build";
+    }
+    await say(slack, m, BUILDING_REPLY);
+    try {
+      const draft = await buildDraft({ store: deps.store(), model: deps.model });
+      await say(slack, m, ...messageArgs(draftMessage(draft)));
+      return "draft_posted";
+    } catch (e) {
+      await say(slack, m, failureText(e));
+      return "build_failed";
+    }
+  }
+
+  if (persona?.id === OWNER && m.text.trim()) {
+    const flow = { store: deps.store(), model: deps.model };
+    if (await changePending(flow)) {
+      await say(slack, m, BUILDING_REPLY);
+      try {
+        const draft = await applyChange(flow, m.text.trim());
+        await say(slack, m, ...messageArgs(draftMessage(draft)));
+        return "redraft_posted";
+      } catch (e) {
+        await say(slack, m, failureText(e));
+        return "build_failed";
+      }
+    }
+  }
+
+  const decision = decide(deps.directory, m);
+  if (decision.kind === "ignore") return `ignored_${decision.reason}`;
+  await say(slack, m, decision.text);
+  return decision.text === DM_ONLY_REPLY ? "dm_pointer" : "replied";
+}
+
+function messageArgs(msg: { text: string; blocks: unknown[] }): [string, Record<string, unknown>] {
+  return [msg.text, { blocks: msg.blocks }];
+}
+
+export interface ButtonClick {
+  readonly actionId: string;
+  readonly value?: string;
+  readonly userId: string;
+  readonly channelId: string;
+  readonly messageTs?: string;
+}
+
+/** Handles Approve / Change. Returns what it did, for the tests. */
+export async function handleClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
+  if (click.actionId !== APPROVE_ACTION && click.actionId !== CHANGE_ACTION) return "not_ours";
+  const target = parseButtonValue(click.value);
+  if (!target) return "bad_value";
+  const who = deps.directory[click.userId];
+  const flow = { store: deps.store(), model: deps.model };
+  const post = (text: string) => slack.request("chat.postMessage", { channel: click.channelId, text });
+
+  if (click.actionId === APPROVE_ACTION) {
+    const r = await approvePlan(flow, { ...target, who });
+    if (!r.ok) {
+      await post(r.reason === "not_owner" ? NOT_OWNER_REPLY : "That draft is no longer the one waiting for approval, so nothing changed.");
+      return `approve_refused_${r.reason}`;
+    }
+    if (click.messageTs) {
+      // Replace the buttons so the card can't be tapped again.
+      await slack.request("chat.update", {
+        channel: click.channelId,
+        ts: click.messageTs,
+        text: "Territory Plan approved. The plan is Live.",
+        blocks: [{ type: "section", text: { type: "mrkdwn", text: "*Approved.* The Territory Plan is now *Live*." } }],
+      });
+    } else {
+      await post("Approved. The Territory Plan is now Live.");
+    }
+    return "approved";
+  }
+
+  const r = await requestChange(flow, { ...target, who });
+  if (!r.ok) {
+    await post(r.reason === "not_owner" ? NOT_OWNER_REPLY : "That draft is no longer the one waiting for approval.");
+    return `change_refused_${r.reason}`;
+  }
+  await post(CHANGE_PROMPT);
+  return "change_requested";
+}
