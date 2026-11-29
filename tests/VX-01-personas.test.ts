@@ -8,6 +8,7 @@ import {
   PERSONAS,
   decide,
   parsePersonaDirectory,
+  replyPlacement,
   type InboundMessage,
 } from "../lib/personas";
 
@@ -108,5 +109,18 @@ describe("persona directory", () => {
     expect(PERSONAS.sandra.tier).toBe("wholesaler");
     expect(PERSONAS.nicolas.tier).toBe("distributor");
     expect(PERSONAS.brand_x.tier).toBe("brand");
+  });
+});
+
+describe("where the reply goes", () => {
+  it("a top-level DM gets a reply in the DM itself, not a thread", () => {
+    expect(replyPlacement("im", "1700000000.000100", "1700000000.000100")).toBe("conversation");
+    expect(replyPlacement("im", "1700000000.000100", undefined)).toBe("conversation");
+  });
+  it("a message written inside a DM thread is answered in that thread", () => {
+    expect(replyPlacement("im", "1700000000.000200", "1700000000.000100")).toBe("thread");
+  });
+  it("a mention in a channel keeps the DM pointer in a thread", () => {
+    expect(replyPlacement("channel", "1700000000.000100", "1700000000.000100")).toBe("thread");
   });
 });
