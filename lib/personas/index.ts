@@ -157,3 +157,18 @@ export function decide(directory: PersonaDirectory, message: InboundMessage): Dm
   if (isGreeting(message.text)) return { kind: "reply", text: greetingReply(persona), persona };
   return { kind: "reply", text: HOLDING_REPLY, persona };
 }
+
+/**
+ * Where a reply goes. In a 1:1 DM, a top-level message gets a top-level reply
+ * in the conversation; a message someone wrote inside a thread is answered in
+ * that thread. Anywhere else (a mention in a channel) the pointer to the DM
+ * stays in a thread under the mention, so it doesn't clutter the channel.
+ */
+export function replyPlacement(
+  channelType: string | undefined,
+  ts: string,
+  threadTs: string | undefined,
+): "conversation" | "thread" {
+  if (channelType !== "im") return "thread";
+  return !threadTs || threadTs === ts ? "conversation" : "thread";
+}

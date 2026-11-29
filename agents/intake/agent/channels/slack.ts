@@ -9,7 +9,7 @@
 // logic (intake, structuring, …) replaces the holding reply in later tasks.
 
 import { slackChannel, type SlackMessage } from "eve/channels/slack";
-import { decide, parsePersonaDirectory, type InboundMessage } from "../../../../lib/personas";
+import { decide, parsePersonaDirectory, replyPlacement, type InboundMessage } from "../../../../lib/personas";
 
 const directory = parsePersonaDirectory(process.env.LONGBOW_SLACK_PERSONAS);
 
@@ -23,13 +23,25 @@ function toInbound(message: SlackMessage, isEdit: boolean): InboundMessage {
   };
 }
 
-type Ctx = { edit?: unknown; thread: { post(text: string): Promise<unknown> } };
+type Ctx = {
+  edit?: unknown;
+  thread: { post(text: string): Promise<unknown> };
+  slack: { request(operation: string, body: unknown): Promise<unknown> };
+};
 
 async function handle(ctx: Ctx, message: SlackMessage, channelType?: string) {
   const inbound = toInbound(message, Boolean(ctx.edit));
   const decision = decide(directory, channelType ? { ...inbound, channelType } : inbound);
-  if (decision.kind === "reply") await ctx.thread.post(decision.text);
-  // Never start a model turn in VX-01.
+  if (decision.kind === "reply") {
+    const where = replyPlacement(channelType ?? inbound.channelType, message.ts, message.threadTs);
+    if (where === "conversation") {
+      // In a DM, answer in the conversation itself, not as a thread reply.
+      await ctx.slack.request("chat.postMessage", { channel: message.channelId, text: decision.text });
+    } else {
+      await ctx.thread.post(decision.text);
+    }
+  }
+  // No model turn starts here yet.
   return null;
 }
 
