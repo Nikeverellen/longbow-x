@@ -50,6 +50,8 @@ Builders add the run and test commands here as they create them.
 
 Model routes: `lib/router/routes.json`, overridable by env (`LONGBOW_ROUTE_SMALL_MODEL`, `LONGBOW_ROUTE_LARGE_MODEL`, `LONGBOW_ROUTE_<ROUTE>_PROVIDER_ONLY`, `LONGBOW_AGENT_<AGENT>_ROUTE`, `LONGBOW_INFERENCE_REGION`; see `lib/router/config.ts`). Mistral calls go through AI Gateway with our own `MISTRAL_API_KEY` sent as a request-scoped BYOK credential (Mistral bills us; no Gateway setting); on Vercel a Mistral call without the key fails (see `BYOK_ENV` in `lib/router/model.ts`). Traces go to Supabase `traces` when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set; locally without them they print to the console; on Vercel without them every model call fails. Built-in eve tools are off on every agent (`defaultTools: false`); an agent's task adds only the tools it needs under `agent/tools/` and updates `ALLOWED_TOOLS` in `tests/tool-lockdown.test.ts`. eve memory is off: no agent has `memory.ts` or `memory/` (test C3 checks).
 
+Plan numbers: `computePlanNumbers(territoryId, marketFacts, targetCapture)` in `lib/model/plan.ts`, a port of the full Longbow repo's `server/src/longbow/sizing.py`; every figure carries its source (seed fact id, code, or target). Tests A7 and G2 check parity with the Python original and the 20/30/50 split on the seed.
+
 Slack app setup: `docs/slack/setup.md`.
 
 ## Product rules (never break these)

@@ -1,0 +1,45 @@
+{
+  "seed": {
+    "potential": 1000000,
+    "unreached_share": 0.4,
+    "servable_share": 0.54,
+    "addressable": 540000.0,
+    "gap": {
+      "coverage": 184000.0,
+      "share": 276000.0,
+      "spec": 460000,
+      "total": 920000.0
+    },
+    "capture": 0.14814814814814814,
+    "divergence_ratio": 0.0
+  },
+  "coefficient": [
+    [
+      4.5,
+      "15,000 km/yr \u00f7 15,000 km interval \u00d7 4.5 L sump"
+    ],
+    [
+      3.12,
+      "12,000 km/yr \u00f7 20,000 km interval \u00d7 5.2 L sump"
+    ]
+  ],
+  "demand_model": 1125000.0,
+  "doors_model_weighted": 1100000.0,
+  "trade_model": 1430000.0,
+  "decompose_gap_alt": {
+    "coverage": 145000.0,
+    "share": 435000.0,
+    "spec": 300000
+  },
+  "decompose_gap_overcaptured": {
+    "coverage": 0.0,
+    "share": 0.0,
+    "spec": 0
+  },
+  "divergence_three": {
+    "low": 900,
+    "high": 1200,
+    "ratio": 0.3333333333333333,
+    "material": true
+  }
+}
