@@ -1,17 +1,23 @@
 {
-  "$comment": "Model routes for every Longbow model call. Change a model here, or override it with an environment variable (see lib/router/config.ts), never in code. Prices are optional: when AI Gateway reports a cost, that cost is used; otherwise cost is computed from these prices; with neither, cost_usd stays null.",
+  "$comment": "Model routes for every Longbow model call. Change a model here, or override it with an environment variable (see lib/router/config.ts), never in code. mistral/* models are called directly on Mistral's API with MISTRAL_API_KEY; other providers go through AI Gateway. Cost: AI Gateway's reported cost when there is one, otherwise these list prices (USD per million tokens, Mistral's published rates as listed on AI Gateway on 30 Nov 2026).",
   "routes": {
     "small": {
-      "model": "mistral/mistral-small",
+      "model": "mistral/mistral-small-latest",
       "contextWindowTokens": 262144,
       "providerOnly": null,
-      "pricePerMillionTokensUsd": null
+      "pricePerMillionTokensUsd": {
+        "input": 0.15,
+        "output": 0.6
+      }
     },
     "large": {
-      "model": "mistral/mistral-large-4",
-      "contextWindowTokens": 1048576,
+      "model": "mistral/mistral-large-latest",
+      "contextWindowTokens": 262144,
       "providerOnly": null,
-      "pricePerMillionTokensUsd": null
+      "pricePerMillionTokensUsd": {
+        "input": 0.5,
+        "output": 1.5
+      }
     }
   },
   "agents": {

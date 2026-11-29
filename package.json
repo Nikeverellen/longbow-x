@@ -12,6 +12,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "dependencies": {
+    "@ai-sdk/mistral": "^4.0.91",
     "@ai-sdk/provider": "^4.0.39",
     "ai": "^7.0.183",
     "eve": "^1.5.0",

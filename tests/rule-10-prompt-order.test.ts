@@ -64,7 +64,7 @@ describe("rule 10: plan context first, new input last", () => {
       modelFactory: mocks.factory,
       prompt: { instructions: "sys", planContext: FAKE_PLAN, newInput: "the new note" },
     });
-    const sent = mocks.models.get("mistral/mistral-small")!.doGenerateCalls[0]!.prompt;
+    const sent = mocks.models.get("mistral/mistral-small-latest")!.doGenerateCalls[0]!.prompt;
     expect(sent.map((m) => m.role)).toEqual(["system", "user", "user"]);
     const textOf = (i: number) => JSON.stringify(sent[i]!.content);
     expect(textOf(1)).toContain("<plan_context>");

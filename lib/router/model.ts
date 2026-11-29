@@ -2,11 +2,12 @@
  * The router: every Longbow model call goes through `routedModel` (or the
  * helpers built on it). It
  *   - picks the model for the agent's route from config (config.ts),
- *   - adds our provider keys (BYOK) and any provider restriction to the request,
+ *   - calls Mistral directly with MISTRAL_API_KEY, other providers through AI Gateway,
  *   - writes one trace row per call: journey ID, agent, route, the model that
  *     answered, prompt version, tokens, cost, latency.
  */
 import { gateway, wrapLanguageModel } from "ai";
+import { createMistral } from "@ai-sdk/mistral";
 import type {
   LanguageModelV4,
   LanguageModelV4CallOptions,
@@ -24,10 +25,42 @@ import {
 } from "./config";
 import { getDefaultTraceSink, type TraceRow, type TraceSink } from "./trace";
 
-/** Builds the provider model for a model id. Default: AI Gateway. Tests pass a mock. */
+/** Builds the provider model for a model id. Tests pass a mock. */
 export type ModelFactory = (modelId: string) => LanguageModelV4;
 
-export const gatewayModelFactory: ModelFactory = (modelId) => gateway(modelId) as LanguageModelV4;
+type Env = Record<string, string | undefined>;
+
+/**
+ * Providers we call directly with our own key instead of through AI Gateway.
+ * Keyed by the provider part of the model id ("mistral/mistral-small-latest").
+ * The key is read from the environment and never written to a trace or a log.
+ */
+export const DIRECT_PROVIDERS: Readonly<Record<string, { envVar: string; create: (apiKey: string, model: string) => LanguageModelV4 }>> = {
+  mistral: {
+    envVar: "MISTRAL_API_KEY",
+    create: (apiKey, model) => createMistral({ apiKey })(model) as LanguageModelV4,
+  },
+};
+
+export class MissingProviderKeyError extends Error {
+  constructor(provider: string, envVar: string) {
+    super(`${envVar} is not set: "${provider}" models are called directly with our own key`);
+    this.name = "MissingProviderKeyError";
+  }
+}
+
+/** Mistral models go straight to Mistral with MISTRAL_API_KEY; anything else goes through AI Gateway. */
+export function defaultModelFactory(env: Env = process.env): ModelFactory {
+  return (modelId) => {
+    const slash = modelId.indexOf("/");
+    const provider = modelId.slice(0, slash);
+    const direct = DIRECT_PROVIDERS[provider];
+    if (!direct) return gateway(modelId) as LanguageModelV4;
+    const apiKey = env[direct.envVar]?.trim();
+    if (!apiKey) throw new MissingProviderKeyError(provider, direct.envVar);
+    return direct.create(apiKey, modelId.slice(slash + 1));
+  };
+}
 
 export interface RouteCallOptions {
   agent: AgentName;
@@ -48,66 +81,22 @@ export interface RoutedModel {
   route: ResolvedRoute;
 }
 
-/**
- * Our own provider keys, sent to AI Gateway as request-scoped BYOK credentials,
- * so the provider bills our account. Keyed by the Gateway provider slug (the
- * part of the model id before "/"). The key is read from the environment on
- * each call and never written to a trace or a log.
- */
-export const BYOK_ENV: Readonly<Record<string, string>> = {
-  mistral: "MISTRAL_API_KEY",
-};
-
-type Env = Record<string, string | undefined>;
-
-export class MissingProviderKeyError extends Error {
-  constructor(provider: string, envVar: string) {
-    super(`${envVar} is not set: the "${provider}" route must use our own key on Vercel`);
-    this.name = "MissingProviderKeyError";
-  }
-}
-
-/** BYOK credentials for a route's provider, or undefined when we have no key for it. */
-export function byokFor(
-  route: ResolvedRoute,
-  env: Env = process.env,
-): Record<string, Array<{ apiKey: string }>> | undefined {
-  const provider = route.model.split("/")[0]!;
-  const envVar = BYOK_ENV[provider];
-  if (!envVar) return undefined;
-  const apiKey = env[envVar]?.trim();
-  if (!apiKey) {
-    // On Vercel, never fall back to Gateway's own credentials for a provider we hold a key for.
-    if (env.VERCEL) throw new MissingProviderKeyError(provider, envVar);
-    return undefined;
-  }
-  return { [provider]: [{ apiKey }] };
-}
-
 /** Gateway provider options the router adds to every request. */
-export function gatewayOptionsFor(
-  route: ResolvedRoute,
-  env: Env = process.env,
-): Record<string, unknown> {
-  const byok = byokFor(route, env);
-  return {
-    ...(route.providerOnly ? { only: route.providerOnly } : {}),
-    ...(byok ? { byok } : {}),
-  };
+export function gatewayOptionsFor(route: ResolvedRoute): Record<string, unknown> {
+  return route.providerOnly ? { only: route.providerOnly } : {};
 }
 
 function withGatewayOptions(
   params: LanguageModelV4CallOptions,
   route: ResolvedRoute,
-  env: Env,
 ): LanguageModelV4CallOptions {
   const existing = (params.providerOptions ?? {}) as Record<string, Record<string, unknown>>;
   return {
     ...params,
     providerOptions: {
       ...existing,
-      // Router options win: our key and provider restriction cannot be dropped by a caller.
-      gateway: { ...(existing.gateway ?? {}), ...gatewayOptionsFor(route, env) },
+      // Router options win: a provider restriction cannot be dropped by a caller.
+      gateway: { ...(existing.gateway ?? {}), ...gatewayOptionsFor(route) },
     } as LanguageModelV4CallOptions["providerOptions"],
   };
 }
@@ -134,13 +123,13 @@ export function costOf(
 }
 
 /**
- * The model for one agent call, wrapped so the call is traced and region-pinned.
+ * The model for one agent call, wrapped so the call is traced.
  * Pass the result to `generateText` / `streamText` / eve.
  */
 export function routedModel(options: RouteCallOptions): RoutedModel {
   const config = options.config ?? loadRouterConfig();
   const route = resolveRoute(options.agent, config, options.route);
-  const base = (options.modelFactory ?? gatewayModelFactory)(route.model);
+  const base = (options.modelFactory ?? defaultModelFactory(options.env ?? process.env))(route.model);
   const now = options.now ?? (() => Date.now());
 
   const record = async (
@@ -169,7 +158,7 @@ export function routedModel(options: RouteCallOptions): RoutedModel {
     model: base,
     middleware: {
       specificationVersion: "v4",
-      transformParams: async ({ params }) => withGatewayOptions(params, route, options.env ?? process.env),
+      transformParams: async ({ params }) => withGatewayOptions(params, route),
       wrapGenerate: async ({ doGenerate }) => {
         const started = now();
         const result = await doGenerate();
