@@ -52,6 +52,8 @@ Model routes: `lib/router/routes.json`, overridable by env (`LONGBOW_ROUTE_SMALL
 
 Plan numbers: `computePlanNumbers(territoryId, marketFacts, targetCapture)` in `lib/model/plan.ts`, a port of the full Longbow repo's `server/src/longbow/sizing.py`; every figure carries its source (seed fact id, code, or target). Tests A7 and G2 check parity with the Python original and the 20/30/50 split on the seed.
 
+Demo step 0 (VX-11): the owner DMs `build plan`; `agents/planner/agent/lib/plan-flow.ts` builds the draft (figures only via fact-sheet tokens, `plan-writer.ts`), posts Approve / Change, and Approve turns the plan Open → Live (`lib/db/plan-store.ts`). Server-side DB access needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+
 Slack app setup: `docs/slack/setup.md`.
 
 ## Product rules (never break these)
