@@ -17,12 +17,18 @@ export interface PersonaReader {
   readonly personaId: string;
   outlets(): Promise<{ id: string; name: string; town: string; wholesaler_id: string }[]>;
   wholesalers(): Promise<{ id: string; name: string }[]>;
-  signals(): Promise<{ id: string; outlet_id: string | null; topic: string | null; product: string | null; spec: string | null; gaps: string[]; status: string }[]>;
+  signals(): Promise<{ id: string; outlet_id: string | null; topic: string | null; product: string | null; spec: string | null; gaps: string[]; status: string; summary: string | null; heard_at: string }[]>;
   patterns(): Promise<{ id: string; scope_level: string; wholesaler_id: string | null; topic: string; gap: string | null; outlet_count: number; status: string }[]>;
   patternSignals(): Promise<{ pattern_id: string; signal_id: string }[]>;
   brandOnlyFacts(): Promise<{ key: string; label: string; value: number | null; unit: string | null }[]>;
   /** Territory patterns that went up, above the floor (counts and region only). */
   brandPatternTotals(): Promise<{ region_label: string; segment: string; topic: string; gap: string; outlet_count: number; action_approved: boolean }[]>;
+  /** Approved actions the persona may see (rep: all approved; wholesaler: those addressed to her). */
+  approvedActions(): Promise<{ id: string; gap: string; title: string; library_id: string | null; wholesaler_id: string | null; leading_indicator: string | null; decided_at: string | null }[]>;
+  /** The playbook (distributor only). */
+  plays(): Promise<{ id: string; title: string; gap: string; trigger: string; talk_track: string; evidence_tier: string; record_uses: number; record_kept: number }[]>;
+  /** Approved actions above the floor, by library entry only (brand). */
+  brandActionTotals(): Promise<{ region_label: string; segment: string; gap: string; action_kind: string; approved_at: string | null }[]>;
   /** Confirmed signals on a topic or spec, above the floor (counts and region only). */
   brandSignalTotals(topic?: string | null, spec?: string | null): Promise<{ region_label: string; segment: string; topic: string; spec: string | null; outlet_count: number }[]>;
 }
@@ -46,7 +52,7 @@ export class SqlPersonaReader implements PersonaReader {
     return (await this.q("select id, name from public.wholesalers order by name")) as never;
   }
   async signals(): ReturnType<PersonaReader["signals"]> {
-    const rows = await this.q("select id, outlet_id, topic, product, spec, gaps, status from public.signals");
+    const rows = await this.q("select id, outlet_id, topic, product, spec, gaps, status, summary, heard_at from public.signals");
     return rows.map((r) => ({ ...(r as never as object), gaps: pgArray(r.gaps) })) as never;
   }
   async patterns(): ReturnType<PersonaReader["patterns"]> {
@@ -60,6 +66,15 @@ export class SqlPersonaReader implements PersonaReader {
   }
   async brandPatternTotals(): ReturnType<PersonaReader["brandPatternTotals"]> {
     return (await this.q("select region_label, segment, topic, gap, outlet_count, action_approved from public.brand_pattern_totals()")) as never;
+  }
+  async approvedActions(): ReturnType<PersonaReader["approvedActions"]> {
+    return (await this.q("select id, gap, title, library_id, wholesaler_id, leading_indicator, decided_at from public.actions where status = 'approved' order by decided_at desc")) as never;
+  }
+  async plays(): ReturnType<PersonaReader["plays"]> {
+    return (await this.q("select id, title, gap, trigger, talk_track, evidence_tier, record_uses, record_kept from public.plays order by id")) as never;
+  }
+  async brandActionTotals(): ReturnType<PersonaReader["brandActionTotals"]> {
+    return (await this.q("select region_label, segment, gap, action_kind, approved_at from public.brand_action_totals()")) as never;
   }
   async brandSignalTotals(topic: string | null = null, spec: string | null = null): ReturnType<PersonaReader["brandSignalTotals"]> {
     return (await this.q("select region_label, segment, topic, spec, outlet_count from public.brand_signal_totals($1, $2, null)", [topic, spec])) as never;
@@ -111,7 +126,7 @@ export class SupabasePersonaReader implements PersonaReader {
     return (await this.rest("wholesalers?select=id,name&order=name")) as never;
   }
   async signals(): ReturnType<PersonaReader["signals"]> {
-    const rows = await this.rest("signals?select=id,outlet_id,topic,product,spec,gaps,status");
+    const rows = await this.rest("signals?select=id,outlet_id,topic,product,spec,gaps,status,summary,heard_at");
     return rows.map((r) => ({ ...(r as object), gaps: pgArray(r.gaps) })) as never;
   }
   async patterns(): ReturnType<PersonaReader["patterns"]> {
@@ -125,6 +140,15 @@ export class SupabasePersonaReader implements PersonaReader {
   }
   async brandPatternTotals(): ReturnType<PersonaReader["brandPatternTotals"]> {
     return (await this.rpc("brand_pattern_totals")) as never;
+  }
+  async approvedActions(): ReturnType<PersonaReader["approvedActions"]> {
+    return (await this.rest("actions?status=eq.approved&select=id,gap,title,library_id,wholesaler_id,leading_indicator,decided_at&order=decided_at.desc")) as never;
+  }
+  async plays(): ReturnType<PersonaReader["plays"]> {
+    return (await this.rest("plays?select=id,title,gap,trigger,talk_track,evidence_tier,record_uses,record_kept&order=id")) as never;
+  }
+  async brandActionTotals(): ReturnType<PersonaReader["brandActionTotals"]> {
+    return (await this.rpc("brand_action_totals")) as never;
   }
   async brandSignalTotals(topic: string | null = null, spec: string | null = null): ReturnType<PersonaReader["brandSignalTotals"]> {
     return (await this.rpc("brand_signal_totals", { p_topic: topic, p_spec: spec, p_since: null })) as never;
