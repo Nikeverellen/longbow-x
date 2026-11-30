@@ -107,6 +107,8 @@ export interface SignalStore {
   loadOutlets(territoryId: string, wholesalerId: string | null): Promise<OutletRow[]>;
   loadCompetitors(): Promise<CompetitorRow[]>;
   loadLivePlan(territoryId: string): Promise<LivePlan | null>;
+  /** Topics already used in the territory (last 4 weeks), so "the same thing" gets the same key. */
+  listRecentTopics(territoryId: string): Promise<string[]>;
   insertSignal(s: NewSignal): Promise<string>;
   loadSignal(id: string): Promise<SignalRow | null>;
   /** pending → confirmed, by its reporter, on the Live plan if there is one. False if nothing changed. */
@@ -175,6 +177,15 @@ export class SqlSignalStore implements SignalStore {
       [territoryId],
     );
     return (rows[0] as unknown as LivePlan) ?? null;
+  }
+
+  async listRecentTopics(territoryId: string) {
+    const { rows } = await this.query(
+      `select distinct topic from public.signals where territory_id = $1 and topic is not null
+         and status in ('pending', 'confirmed') and heard_at >= now() - interval '28 days' order by topic limit 50`,
+      [territoryId],
+    );
+    return rows.map((r) => String(r.topic));
   }
 
   async insertSignal(s: NewSignal) {
@@ -315,6 +326,14 @@ export class SupabaseSignalStore implements SignalStore {
   async loadLivePlan(territoryId: string) {
     const rows = await this.rest(`plans?territory_id=eq.${encodeURIComponent(territoryId)}&status=eq.live&select=id,summary,priorities&limit=1`);
     return (rows[0] as unknown as LivePlan) ?? null;
+  }
+
+  async listRecentTopics(territoryId: string) {
+    const since = new Date(Date.now() - 28 * 86_400_000).toISOString();
+    const rows = await this.rest(
+      `signals?territory_id=eq.${encodeURIComponent(territoryId)}&status=in.(pending,confirmed)&topic=not.is.null&heard_at=gte.${encodeURIComponent(since)}&select=topic&limit=500`,
+    );
+    return [...new Set(rows.map((r) => String(r.topic)))].sort().slice(0, 50);
   }
 
   async insertSignal(s: NewSignal) {

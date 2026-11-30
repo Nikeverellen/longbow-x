@@ -58,7 +58,7 @@ describe("rule 10: plan context first, new input last", () => {
     await routerGenerateText({
       agent: "structuring",
       journeyId: "J-R10-1",
-      promptVersion: "structuring/v1",
+      promptVersion: "structuring/v2",
       config: loadRouterConfig({ env: {} }),
       sink: new InMemoryTraceSink(),
       modelFactory: mocks.factory,

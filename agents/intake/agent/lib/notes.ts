@@ -81,10 +81,11 @@ async function structure(
   journeyId: string,
   correction?: string,
 ): Promise<StructureRun & { outlets: OutletRow[]; competitors: CompetitorRow[] }> {
-  const [outlets, competitors, plan] = await Promise.all([
+  const [outlets, competitors, plan, topics] = await Promise.all([
     deps.store.loadOutlets(TERRITORY_ID, reporter.wholesalerId),
     deps.store.loadCompetitors(),
     deps.store.loadLivePlan(TERRITORY_ID),
+    deps.store.listRecentTopics(TERRITORY_ID),
   ]);
   const model = deps.model ?? routerStructuringModel;
   const base = {
@@ -93,6 +94,7 @@ async function structure(
     context: [
       { label: "outlets", text: outletContext(outlets) },
       { label: "competitors", text: competitorContext(competitors) },
+      { label: "known_topics", text: topics.length ? topics.join("\n") : "(none yet)" },
     ],
     journeyId,
   };

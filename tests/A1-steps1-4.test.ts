@@ -64,7 +64,7 @@ describe("A1 step 1: Marco's note → English summary with Confirm / Correct", (
     await handleMessage(d, fakeSlack().api, dm("U0MARCO", NOTES.mueller));
     const c = d.calls[0]!;
     expect(c.planContext).toMatch(/^Live Territory Plan/);
-    expect(c.context.map((x) => x.label)).toEqual(["outlets", "competitors"]);
+    expect(c.context.map((x) => x.label)).toEqual(["outlets", "competitors", "known_topics"]);
     expect(c.context[0]!.text).toContain("Garage Kälin (Einsiedeln)");
     expect(c.newInput).toBe(NOTES.mueller);
   });
@@ -78,14 +78,14 @@ describe("A1 step 2: Confirm stores the signal on the gap", () => {
     const [s] = await signalRows();
     expect(s).toMatchObject({
       status: "confirmed", outlet_id: "garage-mueller", spec: "0W-20", competitor_id: "castrol",
-      original_quote: NOTES.mueller, plan_id: "plan-ch-pcmo", model: "mock/structuring", prompt_version: "structuring/v1",
+      original_quote: NOTES.mueller, plan_id: "plan-ch-pcmo", model: "mock/structuring", prompt_version: "structuring/v2",
     });
     expect(String(s!.signal_types)).toMatch(/request.*complaint/);
     expect(String(s!.gaps)).toMatch(/spec.*coverage/);
     expect(String(s!.journey_id)).toMatch(/^J-note-/);
     expect(s!.confirmed_at).not.toBeNull();
     const [l] = await labelRows();
-    expect(l).toMatchObject({ kind: "confirm", subject_id: s!.id, who: "marco", model: "mock/structuring", prompt_version: "structuring/v1", plan_id: "plan-ch-pcmo", journey_id: s!.journey_id });
+    expect(l).toMatchObject({ kind: "confirm", subject_id: s!.id, who: "marco", model: "mock/structuring", prompt_version: "structuring/v2", plan_id: "plan-ch-pcmo", journey_id: s!.journey_id });
   });
 
   it("no Live plan: the signal is stored on no plan (stored, never routed)", async () => {
