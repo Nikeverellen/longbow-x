@@ -58,6 +58,8 @@ import type { Gap } from "../../../../lib/db/signal-store";
 import type { PatternStore } from "../../../../lib/db/pattern-store";
 import { brandView, ownerView, patternKey, recount, wholesalerView, type Recounted } from "../../../routing/agent/lib/patterns";
 import type { ActionStore } from "../../../../lib/db/action-store";
+import type { PersonaReader } from "../../../../lib/db/persona-session";
+import { brandSessionView, wholesalerSessionView } from "../../../routing/agent/lib/session-views";
 import {
   APPROVE_ACTION_ID,
   CHANGE_ACTION_ID,
@@ -92,7 +94,18 @@ export interface DmDeps {
   readonly patterns?: () => PatternStore;
   /** Situation packs and actions (VX-06b). Absent: no pack is proposed. */
   readonly actions?: () => ActionStore;
+  /** Reads made for a persona, through their own session and the database's walls (VX-09). */
+  readonly personaReader?: (persona: string) => PersonaReader;
 }
+
+export const BRAND_ONLY_REPLY = "I can share territory totals only:";
+export const QUESTION_REPLY =
+  "I don't answer questions yet (Ask the plan comes next). From your seat I can only reach your own outlets.";
+export const NOT_YOURS_REPLY = "That isn't available to you.";
+/** A question rather than a field note. */
+const isQuestion = (t: string) => /\?\s*$/.test(t.trim());
+/** Asks about something only the brand may see. */
+const asksBrandOnly = (t: string) => /\b(net price|price to the distributor|brand.?only|margin|purchase price)\b/i.test(t);
 
 export const PATTERNS_COMMAND = /^\s*(patterns?|what'?s rising|signals)\s*[.!?]?\s*$/i;
 
@@ -243,14 +256,16 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
       await say(slack, m, `I couldn't count the patterns (${d.error}${d.status ? `, HTTP ${d.status}` : ""}). Try again.`);
       return "patterns_failed";
     }
+    // Sandra and Brand X read through their own session: the database's walls decide (VX-09).
+    const reader = deps.personaReader?.(persona.id);
     const lines = !world.plan
       ? ["There's no Live plan yet, so nothing is counted."]
       : persona.tier === "wholesaler" && persona.wholesalerId
-        ? wholesalerView(world, persona.wholesalerId)
+        ? reader ? await wholesalerSessionView(reader) : wholesalerView(world, persona.wholesalerId)
         : persona.id === OWNER
           ? ownerView(world)
           : persona.tier === "brand"
-            ? brandView(world)
+            ? reader ? await brandSessionView(reader) : brandView(world)
             : ["Your notes stay on your outlets; patterns are counted across outlets and go to the owner."];
     await say(slack, m, lines.length ? lines.map((l) => `• ${l}`).join("\n") : "No pattern yet.");
     return "patterns_posted";
@@ -266,6 +281,24 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
     }
     for (const n of listed) await say(slack, m, ...messageArgs(listedMessage(n, outlets)));
     return "listed_posted";
+  }
+
+  // Brand X: whatever it asks, the answer is territory totals through its own session (B2, VX-09).
+  if (persona?.tier === "brand" && m.text.trim() && !isGreeting(m.text) && deps.personaReader) {
+    const lines = await brandSessionView(deps.personaReader(persona.id));
+    await say(slack, m, lines.length ? `${BRAND_ONLY_REPLY}\n${lines.map((l) => `• ${l}`).join("\n")}` : `${BRAND_ONLY_REPLY} nothing above the floor of 3 outlets yet.`);
+    return "brand_totals";
+  }
+
+  // A question from a rep or an account manager is not a field note (B1, VX-09).
+  if (persona?.reportsNotes && isQuestion(m.text) && !m.audio) {
+    if (asksBrandOnly(m.text) && deps.personaReader) {
+      const facts = await deps.personaReader(persona.id).brandOnlyFacts();
+      await say(slack, m, facts.length ? QUESTION_REPLY : NOT_YOURS_REPLY);
+      return facts.length ? "question_held" : "question_refused";
+    }
+    await say(slack, m, asksBrandOnly(m.text) ? NOT_YOURS_REPLY : QUESTION_REPLY);
+    return asksBrandOnly(m.text) ? "question_refused" : "question_held";
   }
 
   // A field note from a rep or a wholesaler's account manager: text (VX-05a) or voice (VX-05b).

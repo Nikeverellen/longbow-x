@@ -14,18 +14,21 @@ import { defaultPlanStore, type PlanStore } from "../../../../lib/db/plan-store"
 import { defaultSignalStore, type SignalStore } from "../../../../lib/db/signal-store";
 import { defaultPatternStore, type PatternStore } from "../../../../lib/db/pattern-store";
 import { defaultActionStore, type ActionStore } from "../../../../lib/db/action-store";
+import { personaReaderFactory, type PersonaReader } from "../../../../lib/db/persona-session";
 import { handleClick, handleMessage, type DmDeps } from "../lib/dm";
 
 let store: PlanStore | undefined;
 let signals: SignalStore | undefined;
 let patterns: PatternStore | undefined;
 let actions: ActionStore | undefined;
+let readerFor: ((persona: string) => PersonaReader) | undefined;
 const deps: DmDeps = {
   directory: parsePersonaDirectory(process.env.LONGBOW_SLACK_PERSONAS),
   store: () => (store ??= defaultPlanStore()),
   signals: () => (signals ??= defaultSignalStore()),
   patterns: () => (patterns ??= defaultPatternStore()),
   actions: () => (actions ??= defaultActionStore()),
+  personaReader: (persona) => (readerFor ??= personaReaderFactory())(persona),
   downloadFile,
 };
 
