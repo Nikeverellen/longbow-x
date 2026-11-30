@@ -43,6 +43,22 @@ export function defaultTranscriptionFactory(env: Env = process.env): Transcripti
   };
 }
 
+/**
+ * Mistral's context bias takes single terms: no spaces, no commas. Names such
+ * as "Auto Brunner" are split into their words ("Auto", "Brunner"), stray
+ * punctuation is dropped, and duplicates go; at most 100 terms.
+ */
+export function biasTerms(words: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const w of words) {
+    for (const part of w.split(/[\s,]+/)) {
+      const term = part.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+      if (term.length >= 2) out.add(term);
+    }
+  }
+  return [...out].slice(0, 100);
+}
+
 export interface TranscribeRequest {
   agent: AgentName;
   journeyId: string;
@@ -69,7 +85,7 @@ export async function transcribe(request: TranscribeRequest): Promise<Transcribe
   const modelId = env.LONGBOW_TRANSCRIBE_MODEL?.trim() || DEFAULT_TRANSCRIBE_MODEL;
   const model = (request.factory ?? defaultTranscriptionFactory(env))(modelId);
   const now = request.now ?? (() => Date.now());
-  const bias = [...new Set([...BASE_BIAS_WORDS, ...(request.biasWords ?? [])])].slice(0, 100);
+  const bias = biasTerms([...BASE_BIAS_WORDS, ...(request.biasWords ?? [])]);
   const started = now();
   const result = await sdkTranscribe({
     model,
