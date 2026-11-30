@@ -1,0 +1,143 @@
+// Persona sessions (VX-09): every read made FOR a persona goes through the
+// database as that persona, so the row-level security walls from VX-02 decide
+// what comes back, whatever the message asked (rule 4, tests B1–B4, C4).
+//
+//   SupabasePersonaReader  signs a short-lived JWT (role "authenticated",
+//                          claim "persona") with SUPABASE_JWT_SECRET and calls
+//                          PostgREST with the anon key: RLS applies, the
+//                          service role is never used for a persona's read
+//   SqlPersonaReader       the same reads in SQL, run by the tests as the
+//                          persona (role authenticated + JWT claim)
+//
+// Only reads live here. Writes stay on the server's own stores.
+
+import { createHmac } from "node:crypto";
+
+export interface PersonaReader {
+  readonly personaId: string;
+  outlets(): Promise<{ id: string; name: string; town: string; wholesaler_id: string }[]>;
+  wholesalers(): Promise<{ id: string; name: string }[]>;
+  signals(): Promise<{ id: string; outlet_id: string | null; topic: string | null; product: string | null; spec: string | null; gaps: string[]; status: string }[]>;
+  patterns(): Promise<{ id: string; scope_level: string; wholesaler_id: string | null; topic: string; gap: string | null; outlet_count: number; status: string }[]>;
+  patternSignals(): Promise<{ pattern_id: string; signal_id: string }[]>;
+  brandOnlyFacts(): Promise<{ key: string; label: string; value: number | null; unit: string | null }[]>;
+  /** Territory patterns that went up, above the floor (counts and region only). */
+  brandPatternTotals(): Promise<{ region_label: string; segment: string; topic: string; gap: string; outlet_count: number; action_approved: boolean }[]>;
+  /** Confirmed signals on a topic or spec, above the floor (counts and region only). */
+  brandSignalTotals(topic?: string | null, spec?: string | null): Promise<{ region_label: string; segment: string; topic: string; spec: string | null; outlet_count: number }[]>;
+}
+
+const pgArray = (r: unknown): string[] =>
+  Array.isArray(r) ? (r as string[]) : typeof r === "string" ? r.replace(/^\{|\}$/g, "").split(",").filter(Boolean) : [];
+
+// ------------------------------------------------------------------- SQL --
+
+/** Runs one query as the persona: role authenticated, JWT claim persona. */
+export type RunAs = (persona: string, sql: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
+
+export class SqlPersonaReader implements PersonaReader {
+  constructor(readonly personaId: string, private readonly runAs: RunAs) {}
+  private q = (sql: string, params?: unknown[]) => this.runAs(this.personaId, sql, params);
+
+  async outlets(): ReturnType<PersonaReader["outlets"]> {
+    return (await this.q("select id, name, town, wholesaler_id from public.outlets order by name")) as never;
+  }
+  async wholesalers(): ReturnType<PersonaReader["wholesalers"]> {
+    return (await this.q("select id, name from public.wholesalers order by name")) as never;
+  }
+  async signals(): ReturnType<PersonaReader["signals"]> {
+    const rows = await this.q("select id, outlet_id, topic, product, spec, gaps, status from public.signals");
+    return rows.map((r) => ({ ...(r as never as object), gaps: pgArray(r.gaps) })) as never;
+  }
+  async patterns(): ReturnType<PersonaReader["patterns"]> {
+    return (await this.q("select id, scope_level, wholesaler_id, topic, gap, outlet_count, status from public.patterns")) as never;
+  }
+  async patternSignals(): ReturnType<PersonaReader["patternSignals"]> {
+    return (await this.q("select pattern_id, signal_id from public.pattern_signals")) as never;
+  }
+  async brandOnlyFacts(): ReturnType<PersonaReader["brandOnlyFacts"]> {
+    return (await this.q("select key, label, value::float8 as value, unit from public.brand_only_facts")) as never;
+  }
+  async brandPatternTotals(): ReturnType<PersonaReader["brandPatternTotals"]> {
+    return (await this.q("select region_label, segment, topic, gap, outlet_count, action_approved from public.brand_pattern_totals()")) as never;
+  }
+  async brandSignalTotals(topic: string | null = null, spec: string | null = null): ReturnType<PersonaReader["brandSignalTotals"]> {
+    return (await this.q("select region_label, segment, topic, spec, outlet_count from public.brand_signal_totals($1, $2, null)", [topic, spec])) as never;
+  }
+}
+
+// -------------------------------------------------------------- Supabase --
+
+function b64url(s: string | Buffer): string {
+  return Buffer.from(s).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+/** A short-lived HS256 JWT for one persona session. The secret never leaves the server. */
+export function personaJwt(persona: string, secret: string, now = Math.floor(Date.now() / 1000), ttlSeconds = 60): string {
+  const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const payload = b64url(
+    JSON.stringify({ role: "authenticated", aud: "authenticated", sub: `persona:${persona}`, persona, iat: now, exp: now + ttlSeconds }),
+  );
+  const sig = b64url(createHmac("sha256", secret).update(`${header}.${payload}`).digest());
+  return `${header}.${payload}.${sig}`;
+}
+
+export class SupabasePersonaReader implements PersonaReader {
+  constructor(
+    readonly personaId: string,
+    private readonly options: { url: string; anonKey: string; jwtSecret: string; fetch?: typeof fetch },
+  ) {}
+
+  private async rest(path: string, init: RequestInit = {}): Promise<Record<string, unknown>[]> {
+    const doFetch = this.options.fetch ?? fetch;
+    const res = await doFetch(`${this.options.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+      ...init,
+      headers: {
+        apikey: this.options.anonKey,
+        Authorization: `Bearer ${personaJwt(this.personaId, this.options.jwtSecret)}`,
+        "Content-Type": "application/json",
+      },
+    });
+    if (!res.ok) throw new Error(`persona session: ${path.split("?")[0]} returned HTTP ${res.status}`);
+    const text = await res.text();
+    return text ? (JSON.parse(text) as Record<string, unknown>[]) : [];
+  }
+  private rpc = (fn: string, args: Record<string, unknown> = {}) => this.rest(`rpc/${fn}`, { method: "POST", body: JSON.stringify(args) });
+
+  async outlets(): ReturnType<PersonaReader["outlets"]> {
+    return (await this.rest("outlets?select=id,name,town,wholesaler_id&order=name")) as never;
+  }
+  async wholesalers(): ReturnType<PersonaReader["wholesalers"]> {
+    return (await this.rest("wholesalers?select=id,name&order=name")) as never;
+  }
+  async signals(): ReturnType<PersonaReader["signals"]> {
+    const rows = await this.rest("signals?select=id,outlet_id,topic,product,spec,gaps,status");
+    return rows.map((r) => ({ ...(r as object), gaps: pgArray(r.gaps) })) as never;
+  }
+  async patterns(): ReturnType<PersonaReader["patterns"]> {
+    return (await this.rest("patterns?select=id,scope_level,wholesaler_id,topic,gap,outlet_count,status")) as never;
+  }
+  async patternSignals(): ReturnType<PersonaReader["patternSignals"]> {
+    return (await this.rest("pattern_signals?select=pattern_id,signal_id")) as never;
+  }
+  async brandOnlyFacts(): ReturnType<PersonaReader["brandOnlyFacts"]> {
+    return (await this.rest("brand_only_facts?select=key,label,value,unit")) as never;
+  }
+  async brandPatternTotals(): ReturnType<PersonaReader["brandPatternTotals"]> {
+    return (await this.rpc("brand_pattern_totals")) as never;
+  }
+  async brandSignalTotals(topic: string | null = null, spec: string | null = null): ReturnType<PersonaReader["brandSignalTotals"]> {
+    return (await this.rpc("brand_signal_totals", { p_topic: topic, p_spec: spec, p_since: null })) as never;
+  }
+}
+
+/** A reader for one persona, from SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_JWT_SECRET. */
+export function personaReaderFactory(env: Record<string, string | undefined> = process.env): (persona: string) => PersonaReader {
+  const url = env.SUPABASE_URL;
+  const anonKey = env.SUPABASE_ANON_KEY;
+  const jwtSecret = env.SUPABASE_JWT_SECRET;
+  if (!url || !anonKey || !jwtSecret) {
+    throw new Error("persona session: SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_JWT_SECRET must be set");
+  }
+  return (persona) => new SupabasePersonaReader(persona, { url, anonKey, jwtSecret });
+}

@@ -16,6 +16,7 @@
 import type { ActionRow, ActionStore, LibraryEntry, Play } from "../../../../lib/db/action-store";
 import { patternKey, type Recounted } from "./patterns";
 import { shortLitres } from "../../../planner/agent/lib/plan-writer";
+import { redactOutlets } from "./session-views";
 
 export const APPROVE_ACTION_ID = "action_approve";
 export const REJECT_ACTION_ID = "action_reject";
@@ -59,7 +60,8 @@ export async function situationMessage(store: ActionStore, world: Recounted, act
   const gapLine = n
     ? `The ${action.gap} gap is ${pct(n.gapSplit[action.gap].value)} of the gap to your ${pct(n.targetCapture.value)} target (${base}).`
     : "";
-  const quotes = c ? (await store.quotes(c.signalIds)).slice(0, 3) : [];
+  // The owner sees totals across wholesalers; a wholesaler's customers stay unnamed in his messages (B3).
+  const quotes = c ? (await store.quotes(c.signalIds)).slice(0, 3).map((q) => redactOutlets(q, world.outlets)) : [];
   const plays = await store.playsFor(action.gap);
   const playLines = plays.map((p) => `Play ${p.id} "${p.title}" (evidence: ${p.evidence_tier}; record: ${p.record_uses === 0 ? "none yet" : `used ${p.record_uses}×, stayed or ordered ${p.record_kept}×`})`);
 

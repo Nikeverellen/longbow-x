@@ -76,7 +76,7 @@ describe("A1 step 6: the situation pack arrives unprompted", () => {
     expect(text).toContain("*Situation: 0W-20 hybrid on the spec gap*");
     expect(text).toContain("8 outlets via 2 wholesalers (AutoTeile Mitte AG 3 · Grossist Ost AG 5), last 4 weeks.");
     expect(text).toContain("The spec gap is 50% of the gap to your 18% target (of addressable (540k L of 1M L), sell-in basis).");
-    expect(text).toContain("> Garage Rossi is asking again for 0W-20 hybrid");
+    expect(text).toContain("> [outlet] is asking again for 0W-20 hybrid"); // B3: no wholesaler customer named to the owner
     expect(text).toContain("*Proposed action:* Interim approved product + wholesaler listing + rep talk track · evidence: generic");
     expect(text).toContain('Play P-01 "Hybrid 0W-20: approval first" (evidence: generic; record: none yet)');
     expect(actionsOf({ body: { blocks: msg.blocks } }).map((e) => e.action_id)).toEqual([APPROVE_ACTION_ID, REJECT_ACTION_ID, CHANGE_ACTION_ID]);
