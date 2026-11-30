@@ -16,6 +16,7 @@ import { defaultPatternStore, type PatternStore } from "../../../../lib/db/patte
 import { defaultActionStore, type ActionStore } from "../../../../lib/db/action-store";
 import { personaReaderFactory, type PersonaReader } from "../../../../lib/db/persona-session";
 import { defaultBriefStore, type BriefStore } from "../../../../lib/db/brief-store";
+import { defaultPlayStore, type PlayStore } from "../../../../lib/db/play-store";
 import { handleClick, handleMessage, type DmDeps } from "../lib/dm";
 
 let store: PlanStore | undefined;
@@ -24,6 +25,7 @@ let patterns: PatternStore | undefined;
 let actions: ActionStore | undefined;
 let readerFor: ((persona: string) => PersonaReader) | undefined;
 let briefs: BriefStore | undefined;
+let plays: PlayStore | undefined;
 const deps: DmDeps = {
   directory: parsePersonaDirectory(process.env.LONGBOW_SLACK_PERSONAS),
   store: () => (store ??= defaultPlanStore()),
@@ -32,6 +34,7 @@ const deps: DmDeps = {
   actions: () => (actions ??= defaultActionStore()),
   personaReader: (persona) => (readerFor ??= personaReaderFactory())(persona),
   briefs: () => (briefs ??= defaultBriefStore()),
+  plays: () => (plays ??= defaultPlayStore()),
   downloadFile,
 };
 

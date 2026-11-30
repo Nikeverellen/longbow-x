@@ -53,15 +53,15 @@ beforeAll(async () => {
 }, 120_000);
 
 describe("A1 step 8: Marco's pre-visit briefing", () => {
-  it("has the answer and where to get it, and the talk tracks for the gaps he heard", async () => {
+  it("has the answer and where to get it, and the coaching for the gaps he heard", async () => {
     const s = fakeSlack();
     expect(await handleMessage(d, s.api, dm("U0MARCO", "Briefing for tomorrow, Garage Müller"))).toBe("briefing_posted");
     const text = String(s.calls.at(-1)!.body.text);
     expect(text).toContain("*Briefing: Garage Müller, Zug* (via AutoTeile Mitte AG)");
     expect(text).toContain("What you heard there: wants 0W-20 hybrid, currently Castrol, delivery late twice.");
     expect(text).toContain("*The answer* (spec gap, approved): Interim approved product + wholesaler listing + rep talk track. Get it via AutoTeile Mitte AG.");
-    expect(text).toContain("*Talk track* (P-01, spec): Lead with the OEM approval, then the interim product and where to get it.");
-    expect(text).toContain("*Talk track* (P-03, coverage): Give the fixed delivery day of the wholesaler, offer a buffer stock.");
+    // Coaching lines (VX-12, tests/A11.test.ts) replace the bare talk tracks.
+    expect(text).toContain('*Tip* (play P-01 "Hybrid 0W-20: approval first" · evidence: generic · not yet tested), because they said: wants 0W-20 hybrid, currently Castrol, delivery late twice. Lead with the OEM approval, then the interim product and where to get it.');
   });
 
   it("an unknown outlet gets a question back, not a guess", async () => {
