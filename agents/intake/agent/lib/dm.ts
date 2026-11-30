@@ -56,7 +56,21 @@ import {
 import { transcribe as routerTranscribe, type TranscribeRequest } from "../../../../lib/router/transcription";
 import type { Gap } from "../../../../lib/db/signal-store";
 import type { PatternStore } from "../../../../lib/db/pattern-store";
-import { brandView, ownerView, recount, wholesalerView } from "../../../routing/agent/lib/patterns";
+import { brandView, ownerView, patternKey, recount, wholesalerView, type Recounted } from "../../../routing/agent/lib/patterns";
+import type { ActionStore } from "../../../../lib/db/action-store";
+import {
+  APPROVE_ACTION_ID,
+  CHANGE_ACTION_ID,
+  REJECT_ACTION_ID,
+  actionChangePending,
+  applyActionChange,
+  approveAction,
+  approvedText,
+  proposeSituations,
+  rejectAction,
+  requestActionChange,
+  situationMessage,
+} from "../../../routing/agent/lib/situation";
 
 export interface SlackApi {
   request(operation: string, body: unknown): Promise<unknown>;
@@ -76,18 +90,35 @@ export interface DmDeps {
   readonly transcribe?: (r: TranscribeRequest) => Promise<{ text: string; model: string }>;
   /** Pattern count after every filed signal (VX-06a). Absent: no recount. */
   readonly patterns?: () => PatternStore;
+  /** Situation packs and actions (VX-06b). Absent: no pack is proposed. */
+  readonly actions?: () => ActionStore;
 }
 
 export const PATTERNS_COMMAND = /^\s*(patterns?|what'?s rising|signals)\s*[.!?]?\s*$/i;
 
 /** Recount patterns after a signal was filed or changed. A failure is logged, never shown as a failed tap. */
-async function recountAfterTap(deps: DmDeps): Promise<void> {
+async function recountAfterTap(deps: DmDeps, slack: SlackApi): Promise<void> {
   if (!deps.patterns) return;
   try {
-    await recount(deps.patterns());
+    await sendSituations(deps, slack, await recount(deps.patterns()));
   } catch (e) {
     console.error(`[patterns] recount failed ${JSON.stringify(describeFailure(e))}`);
   }
+}
+
+/** The owner's Slack user ID, from the persona directory. */
+function ownerSlackId(deps: DmDeps): string | undefined {
+  return Object.entries(deps.directory).find(([, p]) => p === OWNER)?.[0];
+}
+
+/** Proposes actions for patterns that went up and DMs each situation pack to the owner, unprompted (VX-06b). */
+async function sendSituations(deps: DmDeps, slack: SlackApi, world: Recounted): Promise<number> {
+  if (!deps.actions) return 0;
+  const owner = ownerSlackId(deps);
+  if (!owner) return 0;
+  const packs = await proposeSituations(deps.actions(), world);
+  for (const p of packs) await slack.request("chat.postMessage", { channel: owner, text: p.message.text, blocks: p.message.blocks });
+  return packs.length;
 }
 
 export interface AudioAttachment {
@@ -186,6 +217,18 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
         return "build_failed";
       }
     }
+    // A reply after Change on a situation pack rewrites the proposed action (VX-06b).
+    if (deps.actions && deps.patterns) {
+      const actions = deps.actions();
+      const plan = await deps.patterns().loadLivePlan("ch-pcmo-iw");
+      const pending = plan ? await actionChangePending(actions, plan.id) : null;
+      if (pending) {
+        const after = await applyActionChange(actions, pending, m.text);
+        const world = await recount(deps.patterns());
+        await say(slack, m, ...messageArgs(await situationMessage(actions, world, after)));
+        return "action_changed";
+      }
+    }
   }
 
   // "patterns": each level sees what it may (VX-06a, rule 4).
@@ -193,6 +236,7 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
     let world: Awaited<ReturnType<typeof recount>>;
     try {
       world = await recount(deps.patterns());
+      await sendSituations(deps, slack, world);
     } catch (e) {
       const d = describeFailure(e);
       console.error(`[patterns] view failed ${JSON.stringify(d)}`);
@@ -288,6 +332,7 @@ export interface ButtonClick {
 export async function handleClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
   if (click.actionId === CONFIRM_ACTION || click.actionId === CORRECT_ACTION) return handleNoteClick(deps, slack, click);
   if (click.actionId === GAP_ACTION) return handleGapClick(deps, slack, click);
+  if ([APPROVE_ACTION_ID, REJECT_ACTION_ID, CHANGE_ACTION_ID].includes(click.actionId)) return handleActionClick(deps, slack, click);
   if (click.actionId === FILE_ACTION) return handleFileClick(deps, slack, click);
   if (click.actionId !== APPROVE_ACTION && click.actionId !== CHANGE_ACTION) return "not_ours";
   const target = parseButtonValue(click.value);
@@ -343,7 +388,7 @@ async function handleNoteClick(deps: DmDeps, slack: SlackApi, click: ButtonClick
   } else {
     await slack.request("chat.postMessage", { channel: click.channelId, text });
   }
-  if (confirm) await recountAfterTap(deps);
+  if (confirm) await recountAfterTap(deps, slack);
   return confirm ? "note_confirmed" : "note_correct_asked";
 }
 
@@ -368,7 +413,7 @@ async function handleGapClick(deps: DmDeps, slack: SlackApi, click: ButtonClick)
   }
   // Keep the card (Confirm may still be needed); say what changed under it.
   await slack.request("chat.postMessage", { channel: click.channelId, text: GAP_FIXED_REPLY(gap!) });
-  await recountAfterTap(deps);
+  await recountAfterTap(deps, slack);
   return "gap_corrected";
 }
 
@@ -389,7 +434,7 @@ async function handleFileClick(deps: DmDeps, slack: SlackApi, click: ButtonClick
     return "file_refused";
   }
   await replaceOrPost(slack, click, `Filed to ${outlet.name}, ${outlet.town} on the ${gap} gap.`);
-  await recountAfterTap(deps);
+  await recountAfterTap(deps, slack);
   return "filed";
 }
 
@@ -414,4 +459,41 @@ async function transcribeAudio(deps: DmDeps, wholesalerId: string | null, audio:
     biasWords,
   });
   return r.text;
+}
+
+async function handleActionClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
+  if (!deps.actions || !click.value) return "action_refused";
+  const store = deps.actions();
+  const who = deps.directory[click.userId];
+  if (click.actionId === APPROVE_ACTION_ID) {
+    const r = await approveAction(store, click.value, who);
+    if (!r.ok) {
+      await slack.request("chat.postMessage", { channel: click.channelId, text: r.reason === "not_owner" ? NOT_OWNER_REPLY : "That action is no longer waiting for a decision." });
+      return `action_approve_refused_${r.reason}`;
+    }
+    await replaceOrPost(slack, click, approvedText(r.action));
+    return "action_approved";
+  }
+  if (click.actionId === REJECT_ACTION_ID) {
+    const before = await store.loadAction(click.value);
+    let outletCount: number | null = null;
+    if (before?.pattern_id && deps.patterns) {
+      const world = await recount(deps.patterns());
+      outletCount = world.counts.find((c) => world.patternIds.get(patternKey(c)) === before.pattern_id)?.outletCount ?? null;
+    }
+    const r = await rejectAction(store, click.value, who, outletCount);
+    if (!r.ok) {
+      await slack.request("chat.postMessage", { channel: click.channelId, text: r.reason === "not_owner" ? NOT_OWNER_REPLY : "That action is no longer waiting for a decision." });
+      return `action_reject_refused_${r.reason}`;
+    }
+    await replaceOrPost(slack, click, `*Rejected.* ${r.action.title}. It won't be proposed again for this gap unless the pattern grows.`);
+    return "action_rejected";
+  }
+  const r = await requestActionChange(store, click.value, who);
+  if (!r.ok) {
+    await slack.request("chat.postMessage", { channel: click.channelId, text: r.reason === "not_owner" ? NOT_OWNER_REPLY : "That action is no longer waiting for a decision." });
+    return `action_change_refused_${r.reason}`;
+  }
+  await slack.request("chat.postMessage", { channel: click.channelId, text: "What should the action be instead? Reply in one message." });
+  return "action_change_asked";
 }
