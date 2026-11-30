@@ -75,6 +75,21 @@ import {
 } from "../../../briefs/agent/lib/briefs";
 import type { PlayStore } from "../../../../lib/db/play-store";
 import { askThePlan, type AskModel } from "../../../ask/agent/lib/ask";
+import type { RuleStore } from "../../../../lib/db/rule-store";
+import {
+  HELD_DROP,
+  HELD_EDIT,
+  HELD_SEND,
+  RULE_CANCEL,
+  RULE_CONFIRM,
+  RULE_REMOVE_CONFIRM,
+  confirmCard,
+  deliver,
+  editPending,
+  guardedSend,
+  parseRuleRequest,
+  understoodAs,
+} from "../../../../lib/gate/standing-rules";
 import {
   APPROVE_ACTION_ID,
   CHANGE_ACTION_ID,
@@ -117,6 +132,8 @@ export interface DmDeps {
   readonly plays?: () => PlayStore;
   /** Ask the plan's query picker (VX-13); defaults to lib/router. */
   readonly askModel?: AskModel;
+  /** Standing rules and held messages (VX-14). Absent: no gate (tests of other parts). */
+  readonly rules?: () => RuleStore;
 }
 
 export const BRIEFING_COMMAND = /^\s*brief(?:ing)?\b(?:\s+for\s+(?:tomorrow|today|my next visit))?[\s,:-]+(.+?)\s*[.!?]?\s*$/i;
@@ -259,6 +276,43 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
         return "build_failed";
       }
     }
+    // A reply after Edit on a held message is the version to send (VX-14).
+    if (deps.rules) {
+      const rules = deps.rules();
+      const heldId = await editPending(rules);
+      if (heldId) {
+        const held = (await rules.loadHeld(heldId))!;
+        const to = slackIdOf(deps, held.to_persona);
+        const outlet = (await deps.signals().loadOutlets(TERRITORY_ID, null)).find((o) => o.id === held.outlet_id)!;
+        if (!(await rules.decideHeld(heldId, "edited", OWNER, m.text))) return "held_gone";
+        await rules.writeLabel({ kind: "edit", subjectTable: "held_messages", subjectId: heldId, originalOutput: { text: held.text }, change: { text: m.text }, who: OWNER, planId: await rules.livePlanId(), journeyId: held.journey_id ?? heldId });
+        if (to) await deliver(rules, slack, { toPersona: held.to_persona, toSlackUser: to, outlet, kind: held.kind as "briefing", text: m.text, journeyId: held.journey_id ?? heldId }, { heldId });
+        await say(slack, m, `Sent your version to ${held.to_persona === "marco" ? "Marco" : held.to_persona}.`);
+        return "held_edited";
+      }
+      // "Nothing goes to Garage Müller without my yes." / "Remove the rule for Garage Müller."
+      const request = parseRuleRequest(m.text, await deps.signals().loadOutlets(TERRITORY_ID, null));
+      if (request?.kind === "unclear") {
+        await say(slack, m, `Which outlet should the rule cover? I found ${request.reason}.`);
+        return "rule_unclear";
+      }
+      if (request?.kind === "set") {
+        const understood = understoodAs(request.outlet);
+        const id = await rules.insertPendingRule({ outletId: request.outlet.id, originalWords: m.text, understoodAs: understood, setBy: OWNER, journeyId: `J-rule-${crypto.randomUUID()}` });
+        await say(slack, m, ...messageArgs(confirmCard(understood, RULE_CONFIRM, id)));
+        return "rule_echoed";
+      }
+      if (request?.kind === "remove") {
+        const active = (await rules.activeFor(request.outlet.id, request.outlet.wholesaler_id)).find((r) => r.outlet_id === request.outlet.id);
+        if (!active) {
+          await say(slack, m, `There's no standing rule for ${request.outlet.name}.`);
+          return "rule_none";
+        }
+        await say(slack, m, ...messageArgs(confirmCard(`Remove the standing rule for ${request.outlet.name}: messages to it go out without your approval again.`, RULE_REMOVE_CONFIRM, active.id)));
+        return "rule_remove_echoed";
+      }
+    }
+
     // A reply after Change on a situation pack rewrites the proposed action (VX-06b).
     if (deps.actions && deps.patterns) {
       const actions = deps.actions();
@@ -317,6 +371,18 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
     const asked = m.text.match(BRIEFING_COMMAND)?.[1];
     if (asked) {
       const b = await repBriefing(deps.personaReader(persona.id), asked);
+      // An outlet-facing briefing goes through the standing-rule gate (VX-14).
+      if (b.found && b.outlet && deps.rules) {
+        const r = await guardedSend(deps.rules(), slack, {
+          toPersona: persona.id, toSlackUser: m.channelId, outlet: b.outlet, kind: "briefing", text: b.text, blocks: b.blocks,
+          journeyId: `J-brief-${crypto.randomUUID()}`,
+        }, ownerSlackId(deps));
+        if (!r.sent) {
+          await say(slack, m, `Your briefing for ${b.outlet.name} is waiting for Nicolas's OK (his standing rule). You'll get it here when he sends it.`);
+          return "briefing_held";
+        }
+        return "briefing_posted";
+      }
       await say(slack, m, b.text, b.blocks ? { blocks: b.blocks } : {});
       return b.found ? "briefing_posted" : "briefing_unknown_outlet";
     }
@@ -438,6 +504,7 @@ export async function handleClick(deps: DmDeps, slack: SlackApi, click: ButtonCl
   if (click.actionId === CONFIRM_ACTION || click.actionId === CORRECT_ACTION) return handleNoteClick(deps, slack, click);
   if (click.actionId === GAP_ACTION) return handleGapClick(deps, slack, click);
   if (click.actionId === PLAY_USED_ACTION || click.actionId === PLAY_NOT_USED_ACTION) return handlePlayClick(deps, slack, click);
+  if ([RULE_CONFIRM, RULE_CANCEL, RULE_REMOVE_CONFIRM, HELD_SEND, HELD_EDIT, HELD_DROP].includes(click.actionId)) return handleRuleClick(deps, slack, click);
   if ([APPROVE_ACTION_ID, REJECT_ACTION_ID, CHANGE_ACTION_ID].includes(click.actionId)) return handleActionClick(deps, slack, click);
   if (click.actionId === FILE_ACTION) return handleFileClick(deps, slack, click);
   if (click.actionId !== APPROVE_ACTION && click.actionId !== CHANGE_ACTION) return "not_ours";
@@ -633,4 +700,63 @@ async function handlePlayClick(deps: DmDeps, slack: SlackApi, click: ButtonClick
     : `Noted: ${playId} not used.`;
   await slack.request("chat.postMessage", { channel: click.channelId, text });
   return used ? "play_used" : "play_not_used";
+}
+
+/** Standing rule Confirm / Cancel / Remove, and Send / Edit / Drop on a held message (VX-14). Owner only. */
+async function handleRuleClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
+  if (!deps.rules || !click.value) return "rule_refused";
+  if (deps.directory[click.userId] !== OWNER) {
+    await slack.request("chat.postMessage", { channel: click.channelId, text: NOT_OWNER_REPLY });
+    return "rule_refused_not_owner";
+  }
+  const rules = deps.rules();
+  const planId = await rules.livePlanId();
+  const done = (text: string) => replaceOrPost(slack, click, text);
+
+  if (click.actionId === RULE_CONFIRM || click.actionId === RULE_REMOVE_CONFIRM || click.actionId === RULE_CANCEL) {
+    const rule = await rules.loadRule(click.value);
+    if (!rule) return "rule_refused";
+    if (click.actionId === RULE_CONFIRM) {
+      if (!(await rules.activate(rule.id))) return "rule_refused";
+      await rules.writeLabel({ kind: "rule_confirm", subjectTable: "standing_rule", subjectId: rule.id, originalOutput: { original_words: rule.original_words, understood_as: rule.understood_as }, change: null, who: OWNER, planId, journeyId: rule.journey_id ?? rule.id });
+      await done(`*Standing rule on.* ${rule.understood_as}`);
+      return "rule_confirmed";
+    }
+    if (click.actionId === RULE_REMOVE_CONFIRM) {
+      if (!(await rules.remove(rule.id, OWNER, "removed by the owner in Slack", "active"))) return "rule_refused";
+      await rules.writeLabel({ kind: "rule_remove", subjectTable: "standing_rule", subjectId: rule.id, originalOutput: { original_words: rule.original_words, understood_as: rule.understood_as }, change: { removed: true }, who: OWNER, planId, journeyId: rule.journey_id ?? rule.id });
+      await done("*Standing rule removed.* Messages to that outlet go out without your approval again.");
+      return "rule_removed";
+    }
+    // Cancel: a pending rule is dropped; an active one is kept.
+    if (rule.status === "pending") await rules.remove(rule.id, OWNER, "cancelled before confirming", "pending");
+    await done(rule.status === "pending" ? "Cancelled. No rule was set." : "Kept. The rule stays on.");
+    return "rule_cancelled";
+  }
+
+  const held = await rules.loadHeld(click.value);
+  if (!held || held.status !== "held") {
+    await slack.request("chat.postMessage", { channel: click.channelId, text: "That message was already decided." });
+    return "held_gone";
+  }
+  const to = slackIdOf(deps, held.to_persona);
+  const who = held.to_persona === "marco" ? "Marco" : held.to_persona;
+  if (click.actionId === HELD_EDIT) {
+    await rules.writeLabel({ kind: "edit", subjectTable: "held_messages", subjectId: held.id, originalOutput: { text: held.text }, change: { requested: true }, who: OWNER, planId, journeyId: held.journey_id ?? held.id });
+    await slack.request("chat.postMessage", { channel: click.channelId, text: `Type the version to send to ${who} in one message.` });
+    return "held_edit_asked";
+  }
+  if (click.actionId === HELD_DROP) {
+    if (!(await rules.decideHeld(held.id, "dropped", OWNER, null))) return "held_gone";
+    await rules.writeLabel({ kind: "drop", subjectTable: "held_messages", subjectId: held.id, originalOutput: { text: held.text }, change: { dropped: true }, who: OWNER, planId, journeyId: held.journey_id ?? held.id });
+    if (to) await slack.request("chat.postMessage", { channel: to, text: "Nicolas held back the briefing you asked for." });
+    await done(`*Dropped.* Nothing was sent to ${who}.`);
+    return "held_dropped";
+  }
+  if (!(await rules.decideHeld(held.id, "sent", OWNER, held.text))) return "held_gone";
+  await rules.writeLabel({ kind: "send", subjectTable: "held_messages", subjectId: held.id, originalOutput: { text: held.text }, change: null, who: OWNER, planId, journeyId: held.journey_id ?? held.id });
+  const outlet = (await deps.signals().loadOutlets(TERRITORY_ID, null)).find((o) => o.id === held.outlet_id)!;
+  if (to) await deliver(rules, slack, { toPersona: held.to_persona, toSlackUser: to, outlet, kind: held.kind as "briefing", text: held.text, blocks: (held.blocks as unknown[] | null) ?? undefined, journeyId: held.journey_id ?? held.id }, { heldId: held.id });
+  await done(`*Sent* to ${who}.`);
+  return "held_sent";
 }

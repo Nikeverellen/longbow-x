@@ -38,6 +38,8 @@ export interface BriefingResult {
   readonly blocks?: unknown[];
   /** The plays offered as coaching (at most two). */
   readonly coached?: readonly string[];
+  /** The outlet the briefing is about (for the standing-rule gate, VX-14). */
+  readonly outlet?: { id: string; name: string; town: string; wholesaler_id: string };
 }
 
 export const PLAY_USED_ACTION = "play_used";
@@ -96,7 +98,7 @@ export async function repBriefing(reader: PersonaReader, outletAsked: string): P
     );
   }
   if (!answers.length && !coaching.length) lines.push("Nothing approved for this outlet's gaps yet.");
-  return { found: true, text: lines.join("\n"), blocks, coached: coaching.map((c) => c.play.id) };
+  return { found: true, text: lines.join("\n"), blocks, coached: coaching.map((c) => c.play.id), outlet: { id: o.id, name: o.name, town: o.town, wholesaler_id: o.wholesaler_id } };
 }
 
 /** "Rate Marco": no per-rep figure exists. The answer is a refusal plus team totals (A11 d). */
