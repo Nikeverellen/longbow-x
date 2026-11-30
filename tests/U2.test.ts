@@ -24,3 +24,22 @@ describe("U2: the rebate pattern lands on the share gap", () => {
     expect(wholesalerView(w, "autoteile-mitte").join("\n")).not.toMatch(/Frei|rebate/);
   }, 60_000);
 });
+
+// ---------------------------------------------- situation pack (VX-06b) --
+import { proposeSituations } from "../agents/routing/agent/lib/situation";
+import { SqlActionStore } from "../lib/db/action-store";
+
+describe("U2: Nicolas gets the rebate pattern with P-02 named as the counter and its record", () => {
+  it("the share-gap pack names play P-02 with 'used 3×, stayed or ordered 2×'", async () => {
+    const x = await patternDb();
+    await x.add("marco", "garage-mueller", "castrol-rebate", ["share"], { product: "Castrol rebate" });
+    await x.add("sandra", "garage-rossi", "castrol-rebate", ["share"], { product: "Castrol rebate" });
+    await x.add("grossist_ost_am", "garage-frei", "castrol-rebate", ["share"], { product: "Castrol rebate" });
+    const packs = await proposeSituations(new SqlActionStore((sql, p) => x.db.query(sql, p) as never), await recount(x.store));
+    const share = packs.find((p) => p.action.gap === "share")!;
+    const text = (share.message.blocks[0] as { text: { text: string } }).text.text;
+    expect(share.action.title).toBe("Run play P-02: Rebate objection: cost per service, not price per litre");
+    expect(text).toContain('Play P-02 "Rebate objection: cost per service, not price per litre" (evidence: theirs; record: used 3×, stayed or ordered 2×)');
+    expect(text).toContain("The share gap is 30% of the gap to your 18% target");
+  }, 60_000);
+});

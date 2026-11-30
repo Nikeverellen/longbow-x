@@ -68,10 +68,20 @@ export async function loadWorld(store: PatternStore, now = new Date()): Promise<
   return { plan, counts, outlets, wholesalers, labels: topicLabels(rows), numbers };
 }
 
+/** The key of a counted pattern: scope, wholesaler, topic, gap. */
+export const patternKey = (c: Pick<PatternCount, "scope" | "wholesalerId" | "topic" | "gap">) =>
+  [c.scope, c.wholesalerId ?? "", c.topic, c.gap ?? ""].join("|");
+
+export interface Recounted extends World {
+  /** patternKey → the saved pattern row's id. */
+  readonly patternIds: ReadonlyMap<string, string>;
+}
+
 /** Saves every pattern (≥ threshold) and closes open ones that no longer are. Returns the world it counted. */
-export async function recount(store: PatternStore, now = new Date()): Promise<World> {
+export async function recount(store: PatternStore, now = new Date()): Promise<Recounted> {
   const world = await loadWorld(store, now);
-  if (!world.plan) return world; // rule 2: no Live plan, no pattern
+  const patternIds = new Map<string, string>();
+  if (!world.plan) return { ...world, patternIds }; // rule 2: no Live plan, no pattern
   const kept = new Set<string>();
   for (const c of world.counts.filter((x) => x.isPattern)) {
     const id = await store.savePattern({
@@ -87,9 +97,10 @@ export async function recount(store: PatternStore, now = new Date()): Promise<Wo
       signalIds: c.signalIds,
     });
     kept.add(id);
+    patternIds.set(patternKey(c), id);
   }
   for (const open of await store.listOpen(TERRITORY_ID)) if (!kept.has(open.id)) await store.closePattern(open.id);
-  return world;
+  return { ...world, patternIds };
 }
 
 // ----------------------------------------------------------------- views --
