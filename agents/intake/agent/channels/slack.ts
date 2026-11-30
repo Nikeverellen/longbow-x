@@ -11,12 +11,15 @@
 import { slackChannel, type SlackMessage } from "eve/channels/slack";
 import { parsePersonaDirectory } from "../../../../lib/personas";
 import { defaultPlanStore, type PlanStore } from "../../../../lib/db/plan-store";
+import { defaultSignalStore, type SignalStore } from "../../../../lib/db/signal-store";
 import { handleClick, handleMessage, type DmDeps } from "../lib/dm";
 
 let store: PlanStore | undefined;
+let signals: SignalStore | undefined;
 const deps: DmDeps = {
   directory: parsePersonaDirectory(process.env.LONGBOW_SLACK_PERSONAS),
   store: () => (store ??= defaultPlanStore()),
+  signals: () => (signals ??= defaultSignalStore()),
 };
 
 function inbound(message: SlackMessage, isEdit: boolean, channelType: string) {

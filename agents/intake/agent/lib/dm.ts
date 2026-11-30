@@ -29,6 +29,20 @@ import {
   type PlannerModel,
 } from "../../../planner/agent/lib/plan-flow";
 import { PlanTextRejected } from "../../../planner/agent/lib/plan-writer";
+import { isGreeting } from "../../../../lib/personas";
+import type { SignalStore } from "../../../../lib/db/signal-store";
+import {
+  CONFIRM_ACTION,
+  CORRECT_ACTION,
+  CORRECT_REPLY,
+  LISTED_REPLY,
+  SAVED_REPLY,
+  confirmNote,
+  correctNote,
+  handleNote,
+  summaryMessage,
+  type StructuringModel,
+} from "./notes";
 
 export interface SlackApi {
   request(operation: string, body: unknown): Promise<unknown>;
@@ -39,6 +53,9 @@ export interface DmDeps {
   /** Created on first use, so a missing env var only matters when the plan is used. */
   readonly store: () => PlanStore;
   readonly model?: PlannerModel;
+  /** Created on first use, like the plan store. */
+  readonly signals: () => SignalStore;
+  readonly structuringModel?: StructuringModel;
 }
 
 export interface DmMessage extends InboundMessage {
@@ -127,6 +144,28 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
     }
   }
 
+  // A field note from a rep or a wholesaler's account manager (VX-05a, text path).
+  if (persona?.reportsNotes && m.text.trim() && !isGreeting(m.text)) {
+    try {
+      const r = await handleNote(
+        { store: deps.signals(), model: deps.structuringModel },
+        { personaId: persona.id, wholesalerId: persona.wholesalerId },
+        m.text.trim(),
+      );
+      if (r.kind === "listed") {
+        await say(slack, m, LISTED_REPLY);
+        return "note_listed";
+      }
+      await say(slack, m, ...messageArgs(summaryMessage(r)));
+      return "note_summary_posted";
+    } catch (e) {
+      const d = describeFailure(e);
+      console.error(`[note] structuring failed ${JSON.stringify(d)}`);
+      await say(slack, m, `I couldn't read that note (${d.error}${d.status ? `, HTTP ${d.status}` : ""}); nothing was saved. Try again.`);
+      return "note_failed";
+    }
+  }
+
   const decision = decide(deps.directory, m);
   if (decision.kind === "ignore") return `ignored_${decision.reason}`;
   await say(slack, m, decision.text);
@@ -147,6 +186,7 @@ export interface ButtonClick {
 
 /** Handles Approve / Change. Returns what it did, for the tests. */
 export async function handleClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
+  if (click.actionId === CONFIRM_ACTION || click.actionId === CORRECT_ACTION) return handleNoteClick(deps, slack, click);
   if (click.actionId !== APPROVE_ACTION && click.actionId !== CHANGE_ACTION) return "not_ours";
   const target = parseButtonValue(click.value);
   if (!target) return "bad_value";
@@ -181,4 +221,25 @@ export async function handleClick(deps: DmDeps, slack: SlackApi, click: ButtonCl
   }
   await post(CHANGE_PROMPT);
   return "change_requested";
+}
+
+async function handleNoteClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
+  const who = deps.directory[click.userId];
+  const signalId = click.value;
+  if (!who || !signalId) return "note_refused";
+  const flow = { store: deps.signals(), model: deps.structuringModel };
+  const confirm = click.actionId === CONFIRM_ACTION;
+  const r = confirm ? await confirmNote(flow, signalId, who) : await correctNote(flow, signalId, who);
+  if (!r.ok) {
+    await slack.request("chat.postMessage", { channel: click.channelId, text: "That note is no longer waiting for you, so nothing changed." });
+    return `note_${confirm ? "confirm" : "correct"}_refused`;
+  }
+  const text = confirm ? SAVED_REPLY : CORRECT_REPLY;
+  if (click.messageTs) {
+    // Replace the buttons so the card can't be tapped twice.
+    await slack.request("chat.update", { channel: click.channelId, ts: click.messageTs, text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }] });
+  } else {
+    await slack.request("chat.postMessage", { channel: click.channelId, text });
+  }
+  return confirm ? "note_confirmed" : "note_corrected";
 }

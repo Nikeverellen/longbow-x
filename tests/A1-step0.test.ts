@@ -7,15 +7,17 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SqlPlanStore } from "../lib/db/plan-store";
+import type { SqlSignalStore } from "../lib/db/signal-store";
 import { handleClick, handleMessage, type DmDeps, type DmMessage } from "../agents/intake/agent/lib/dm";
 import { APPROVE_ACTION, CHANGE_ACTION } from "../agents/planner/agent/lib/plan-flow";
 import { GOOD_DRAFT, directory, fakeModel, fakeSlack, plannerDb } from "./helpers/planner-fixtures";
 
 let db: PGlite;
 let store: SqlPlanStore;
+let signals: SqlSignalStore;
 
 beforeEach(async () => {
-  ({ db, store } = await plannerDb());
+  ({ db, store, signals } = await plannerDb());
 }, 60_000);
 
 const dm = (userId: string, text: string): DmMessage => ({
@@ -24,7 +26,7 @@ const dm = (userId: string, text: string): DmMessage => ({
 
 function deps(answers = [GOOD_DRAFT]): DmDeps & { calls: ReturnType<typeof fakeModel>["calls"] } {
   const m = fakeModel(answers);
-  return { directory, store: () => store, model: m.model, calls: m.calls };
+  return { directory, store: () => store, signals: () => signals, model: m.model, calls: m.calls };
 }
 
 async function buildAndGetButtons(d: DmDeps) {

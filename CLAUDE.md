@@ -54,6 +54,8 @@ Plan numbers: `computePlanNumbers(territoryId, marketFacts, targetCapture)` in `
 
 Demo step 0 (VX-11): the owner DMs `build plan`; `agents/planner/agent/lib/plan-flow.ts` builds the draft (figures only via fact-sheet tokens, `plan-writer.ts`), posts Approve / Change, and Approve turns the plan Open → Live (`lib/db/plan-store.ts`). Server-side DB access needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
 
+Field notes (VX-05a, text path): a rep or account manager DMs a note; `agents/intake/agent/lib/notes.ts` calls structuring (`agents/structuring/agent/lib/structure.ts`, route small), code matches outlet and competitor and builds the English summary, posts Confirm / Correct, and stores the signal (`lib/db/signal-store.ts`); no confident outlet → listed for the owner. Live model eval for G1: `LONGBOW_LIVE_EVAL=1 MISTRAL_API_KEY=… npx vitest run tests/G1.test.ts`.
+
 Slack app setup: `docs/slack/setup.md`.
 
 ## Product rules (never break these)
