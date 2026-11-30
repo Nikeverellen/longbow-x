@@ -135,8 +135,15 @@ export function greetingReply(persona: Persona): string {
   );
 }
 
-export const HOLDING_REPLY =
-  "Thanks. I can only say hello for now; notes, briefs and questions arrive in the next build.";
+/** What each persona can do, for a message Longbow didn't recognise as a command, note or question. */
+export const HELP_REPLY: Readonly<Record<PersonaId, string>> = {
+  marco: "Send me a note about an outlet (text or voice), ask a question ending with \"?\", or ask for \"briefing for tomorrow, <outlet>\".",
+  sandra: "Send me a note about one of your outlets (text or voice), ask a question ending with \"?\", or ask for your \"weekly summary\".",
+  nicolas: "I didn't catch a command. Try \"build plan\", \"patterns\", \"listed\", \"monday brief\", or ask a question ending with \"?\".",
+  brand_x: "Ask me a question ending with \"?\" and I'll answer with territory totals.",
+};
+/** @deprecated kept for older tests; the reply is now HELP_REPLY per persona. */
+export const HOLDING_REPLY = HELP_REPLY.nicolas;
 
 export const DM_ONLY_REPLY =
   "Longbow only works in a direct message, so nothing is shared across tiers. Send me a DM instead.";
@@ -167,7 +174,7 @@ export function decide(directory: PersonaDirectory, message: InboundMessage): Dm
   const persona = resolvePersona(directory, message.userId);
   if (!persona) return { kind: "ignore", reason: "unknown_user" };
   if (isGreeting(message.text)) return { kind: "reply", text: greetingReply(persona), persona };
-  return { kind: "reply", text: HOLDING_REPLY, persona };
+  return { kind: "reply", text: HELP_REPLY[persona.id], persona };
 }
 
 /**
