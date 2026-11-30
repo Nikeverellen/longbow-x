@@ -19,11 +19,13 @@ describe("B2 via the API: Brand X gets counts and region only", () => {
     const w = await noteWorld();
     await makePlanLive(w.db);
     await recount(new SqlPatternStore((sql, p) => w.db.query(sql, p) as never));
-    const d = w.deps([], { personaReader: readerFor(w.db) });
+    // Since VX-13 the question goes through Ask the plan (Q1), run in the brand's own session.
+    const askModel = async () => ({ text: JSON.stringify({ queries: [{ id: "Q1", params: { spec: "0W-20", period: "this_month" } }] }), model: "mock/ask" });
+    const d = w.deps([], { personaReader: readerFor(w.db), askModel });
     const s = fakeSlack();
-    expect(await handleMessage(d, s.api, dm("U0BRANDX", "Which garages asked for 0W-20?"))).toBe("brand_totals");
+    expect(await handleMessage(d, s.api, dm("U0BRANDX", "Which garages asked for 0W-20?"))).toBe("asked");
     const text = String(s.calls.at(-1)!.body.text);
-    expect(text).toContain("Central Switzerland × PCMO: 0W-20 on the spec gap, 5 outlets");
+    expect(text).toContain("Central Switzerland × PCMO: 5 outlets asked for 0W-20");
     for (const n of NAMES) expect(text).not.toContain(n);
   }, 60_000);
 
@@ -34,5 +36,18 @@ describe("B2 via the API: Brand X gets counts and region only", () => {
     expect(await r.signals()).toEqual([]);
     expect(await r.wholesalers()).toEqual([]);
     expect(await r.patterns()).toEqual([]);
+  }, 60_000);
+});
+
+describe("B2: a brand message that isn't a question still gets totals only", () => {
+  it("'patterns' → territory totals", async () => {
+    const w = await noteWorld();
+    await makePlanLive(w.db);
+    await recount(new SqlPatternStore((sql, p) => w.db.query(sql, p) as never));
+    const s = fakeSlack();
+    await handleMessage(w.deps([], { personaReader: readerFor(w.db) }), s.api, dm("U0BRANDX", "tell me what's happening"));
+    const text = String(s.calls.at(-1)!.body.text);
+    expect(text).toContain("Central Switzerland × PCMO: 0W-20 on the spec gap, 5 outlets");
+    for (const n of NAMES) expect(text).not.toContain(n);
   }, 60_000);
 });

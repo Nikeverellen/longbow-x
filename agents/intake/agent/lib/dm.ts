@@ -74,6 +74,7 @@ import {
   wholesalerWeekly,
 } from "../../../briefs/agent/lib/briefs";
 import type { PlayStore } from "../../../../lib/db/play-store";
+import { askThePlan, type AskModel } from "../../../ask/agent/lib/ask";
 import {
   APPROVE_ACTION_ID,
   CHANGE_ACTION_ID,
@@ -114,6 +115,8 @@ export interface DmDeps {
   readonly briefs?: () => BriefStore;
   /** Play used / not used and the team totals (VX-12). */
   readonly plays?: () => PlayStore;
+  /** Ask the plan's query picker (VX-13); defaults to lib/router. */
+  readonly askModel?: AskModel;
 }
 
 export const BRIEFING_COMMAND = /^\s*brief(?:ing)?\b(?:\s+for\s+(?:tomorrow|today|my next visit))?[\s,:-]+(.+?)\s*[.!?]?\s*$/i;
@@ -330,6 +333,26 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
   if (persona?.id === OWNER && deps.briefs && deps.patterns && MONDAY_COMMAND.test(m.text)) {
     await say(slack, m, await mondayBrief(deps.briefs(), await recount(deps.patterns())));
     return "monday_brief_posted";
+  }
+
+  // Ask the plan (VX-13): a question from anyone gets an answer from Q1–Q4, run in their own walls.
+  // A rep's or account manager's question about brand-only facts is refused before any query (B1).
+  if (persona && deps.personaReader && isQuestion(m.text) && !m.audio && !(persona.reportsNotes && asksBrandOnly(m.text))) {
+    try {
+      const a = await askThePlan({
+        question: m.text.trim(),
+        asker: { personaId: persona.id, tier: persona.tier, isOwner: persona.id === OWNER },
+        reader: deps.personaReader(persona.id),
+        model: deps.askModel,
+      });
+      await say(slack, m, a.text);
+      return a.used.length ? "asked" : "asked_not_in_data";
+    } catch (e) {
+      const d = describeFailure(e);
+      console.error(`[ask] failed ${JSON.stringify(d)}`);
+      await say(slack, m, `I couldn't answer that (${d.error}${d.status ? `, HTTP ${d.status}` : ""}).`);
+      return "ask_failed";
+    }
   }
 
   // Brand X: whatever it asks, the answer is territory totals through its own session (B2, VX-09).

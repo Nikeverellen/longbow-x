@@ -23,6 +23,10 @@ export interface PersonaReader {
   brandOnlyFacts(): Promise<{ key: string; label: string; value: number | null; unit: string | null }[]>;
   /** Territory patterns that went up, above the floor (counts and region only). */
   brandPatternTotals(): Promise<{ region_label: string; segment: string; topic: string; gap: string; outlet_count: number; action_approved: boolean }[]>;
+  /** Seeded market facts (distributor only). */
+  marketFacts(): Promise<{ id: string; key: string; value: number | null; unit: string | null; wholesaler_id: string | null; competitor_id: string | null; source_label: string }[]>;
+  /** The Live plan (distributor only). */
+  livePlan(): Promise<{ id: string; target_capture: number; region_label: string } | null>;
   /** Approved actions the persona may see (rep: all approved; wholesaler: those addressed to her). */
   approvedActions(): Promise<{ id: string; gap: string; title: string; library_id: string | null; wholesaler_id: string | null; leading_indicator: string | null; decided_at: string | null }[]>;
   /** The playbook (distributor only). */
@@ -66,6 +70,14 @@ export class SqlPersonaReader implements PersonaReader {
   }
   async brandPatternTotals(): ReturnType<PersonaReader["brandPatternTotals"]> {
     return (await this.q("select region_label, segment, topic, gap, outlet_count, action_approved from public.brand_pattern_totals()")) as never;
+  }
+  async marketFacts(): ReturnType<PersonaReader["marketFacts"]> {
+    const rows = await this.q("select id, key, value::float8 as value, unit, wholesaler_id, competitor_id, source_label from public.market_facts");
+    return rows as never;
+  }
+  async livePlan(): ReturnType<PersonaReader["livePlan"]> {
+    const rows = await this.q("select id, target_capture::float8 as target_capture, region_label from public.plans where status = 'live' limit 1");
+    return (rows[0] as never) ?? null;
   }
   async approvedActions(): ReturnType<PersonaReader["approvedActions"]> {
     return (await this.q("select id, gap, title, library_id, wholesaler_id, leading_indicator, decided_at from public.actions where status = 'approved' order by decided_at desc")) as never;
@@ -140,6 +152,14 @@ export class SupabasePersonaReader implements PersonaReader {
   }
   async brandPatternTotals(): ReturnType<PersonaReader["brandPatternTotals"]> {
     return (await this.rpc("brand_pattern_totals")) as never;
+  }
+  async marketFacts(): ReturnType<PersonaReader["marketFacts"]> {
+    const rows = await this.rest("market_facts?select=id,key,value,unit,wholesaler_id,competitor_id,source_label");
+    return rows.map((r) => ({ ...(r as object), value: r.value == null ? null : Number(r.value) })) as never;
+  }
+  async livePlan(): ReturnType<PersonaReader["livePlan"]> {
+    const rows = await this.rest("plans?status=eq.live&select=id,target_capture,region_label&limit=1");
+    return rows[0] ? ({ ...(rows[0] as object), target_capture: Number(rows[0].target_capture) } as never) : null;
   }
   async approvedActions(): ReturnType<PersonaReader["approvedActions"]> {
     return (await this.rest("actions?status=eq.approved&select=id,gap,title,library_id,wholesaler_id,leading_indicator,decided_at&order=decided_at.desc")) as never;
