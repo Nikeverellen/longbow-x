@@ -60,6 +60,8 @@ import { brandView, ownerView, patternKey, recount, wholesalerView, type Recount
 import type { ActionStore } from "../../../../lib/db/action-store";
 import type { PersonaReader } from "../../../../lib/db/persona-session";
 import { brandSessionView, wholesalerSessionView } from "../../../routing/agent/lib/session-views";
+import type { BriefStore } from "../../../../lib/db/brief-store";
+import { brandAlert, mondayBrief, repBriefing, wholesalerWeekly } from "../../../briefs/agent/lib/briefs";
 import {
   APPROVE_ACTION_ID,
   CHANGE_ACTION_ID,
@@ -96,7 +98,13 @@ export interface DmDeps {
   readonly actions?: () => ActionStore;
   /** Reads made for a persona, through their own session and the database's walls (VX-09). */
   readonly personaReader?: (persona: string) => PersonaReader;
+  /** The owner's Monday brief counts (VX-07). */
+  readonly briefs?: () => BriefStore;
 }
+
+export const BRIEFING_COMMAND = /^\s*brief(?:ing)?\b(?:\s+for\s+(?:tomorrow|today|my next visit))?[\s,:-]+(.+?)\s*[.!?]?\s*$/i;
+export const WEEKLY_COMMAND = /^\s*(?:weekly\s+)?(?:field\s+)?summary\s*[.!?]?\s*$/i;
+export const MONDAY_COMMAND = /^\s*(?:monday\s+)?brief\s*[.!?]?\s*$/i;
 
 export const BRAND_ONLY_REPLY = "I can share territory totals only:";
 export const QUESTION_REPLY =
@@ -122,6 +130,10 @@ async function recountAfterTap(deps: DmDeps, slack: SlackApi): Promise<void> {
 /** The owner's Slack user ID, from the persona directory. */
 function ownerSlackId(deps: DmDeps): string | undefined {
   return Object.entries(deps.directory).find(([, p]) => p === OWNER)?.[0];
+}
+
+function slackIdOf(deps: DmDeps, persona: string): string | undefined {
+  return Object.entries(deps.directory).find(([, p]) => p === persona)?.[0];
 }
 
 /** Proposes actions for patterns that went up and DMs each situation pack to the owner, unprompted (VX-06b). */
@@ -281,6 +293,24 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
     }
     for (const n of listed) await say(slack, m, ...messageArgs(listedMessage(n, outlets)));
     return "listed_posted";
+  }
+
+  // Briefs (VX-07): the answers flow back down.
+  if (persona && deps.personaReader && persona.tier === "distributor" && persona.id !== OWNER) {
+    const asked = m.text.match(BRIEFING_COMMAND)?.[1];
+    if (asked) {
+      const b = await repBriefing(deps.personaReader(persona.id), asked);
+      await say(slack, m, b.text);
+      return b.found ? "briefing_posted" : "briefing_unknown_outlet";
+    }
+  }
+  if (persona?.tier === "wholesaler" && deps.personaReader && WEEKLY_COMMAND.test(m.text)) {
+    await say(slack, m, await wholesalerWeekly(deps.personaReader(persona.id)));
+    return "weekly_posted";
+  }
+  if (persona?.id === OWNER && deps.briefs && deps.patterns && MONDAY_COMMAND.test(m.text)) {
+    await say(slack, m, await mondayBrief(deps.briefs(), await recount(deps.patterns())));
+    return "monday_brief_posted";
   }
 
   // Brand X: whatever it asks, the answer is territory totals through its own session (B2, VX-09).
@@ -505,6 +535,16 @@ async function handleActionClick(deps: DmDeps, slack: SlackApi, click: ButtonCli
       return `action_approve_refused_${r.reason}`;
     }
     await replaceOrPost(slack, click, approvedText(r.action));
+    // Brand X hears about it as a territory total only (A1 step 9, U1c).
+    const brand = slackIdOf(deps, "brand_x");
+    if (brand && deps.personaReader) {
+      try {
+        const alert = await brandAlert(deps.personaReader("brand_x"));
+        if (alert) await slack.request("chat.postMessage", { channel: brand, text: alert });
+      } catch (e) {
+        console.error(`[brief] brand alert failed ${JSON.stringify(describeFailure(e))}`);
+      }
+    }
     return "action_approved";
   }
   if (click.actionId === REJECT_ACTION_ID) {
