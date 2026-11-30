@@ -110,6 +110,8 @@ export interface SignalStore {
   /** Topics already used in the territory (last 4 weeks), so "the same thing" gets the same key. */
   listRecentTopics(territoryId: string): Promise<string[]>;
   insertSignal(s: NewSignal): Promise<string>;
+  /** A signal already made from this journey (one Slack message = one journey), or null. */
+  findByJourney(journeyId: string): Promise<string | null>;
   loadSignal(id: string): Promise<SignalRow | null>;
   /** pending → confirmed, by its reporter, on the Live plan if there is one. False if nothing changed. */
   confirmSignal(id: string, who: string, planId: string | null): Promise<boolean>;
@@ -201,6 +203,11 @@ export class SqlSignalStore implements SignalStore {
         s.suggestedGap, s.journeyId, s.model, s.promptVersion],
     );
     return String(rows[0]!.id);
+  }
+
+  async findByJourney(journeyId: string) {
+    const { rows } = await this.query("select id from public.signals where journey_id = $1 limit 1", [journeyId]);
+    return rows[0] ? String(rows[0].id) : null;
   }
 
   async loadSignal(id: string) {
@@ -348,6 +355,11 @@ export class SupabaseSignalStore implements SignalStore {
       }),
     });
     return String(rows[0]!.id);
+  }
+
+  async findByJourney(journeyId: string) {
+    const rows = await this.rest(`signals?journey_id=eq.${encodeURIComponent(journeyId)}&select=id&limit=1`);
+    return rows[0] ? String(rows[0].id) : null;
   }
 
   async loadSignal(id: string) {

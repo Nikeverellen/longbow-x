@@ -3,6 +3,10 @@ import type { DmDeps, DmMessage } from "../../agents/intake/agent/lib/dm";
 import { directory, plannerDb } from "./planner-fixtures";
 import { fakeStructuring } from "./note-fixtures";
 
+// Each test message gets its own Slack ts: one Slack message = one journey (C2).
+let __tsCounter = 0;
+const nextTs = () => `1700000000.${String(++__tsCounter).padStart(6, "0")}`;
+
 export async function noteWorld() {
   const { db, store, signals } = await plannerDb();
   const deps = (answers: unknown[], extra: Partial<DmDeps> = {}) => {
@@ -16,7 +20,7 @@ export async function noteWorld() {
 }
 
 export const dm = (userId: string, text: string, extra: Partial<DmMessage> = {}): DmMessage => ({
-  userId, isBot: false, isEdit: false, channelType: "im", text, channelId: `D0${userId}`, ts: "1700000000.000100", ...extra,
+  userId, isBot: false, isEdit: false, channelType: "im", text, channelId: `D0${userId}`, ts: nextTs(), ...extra,
 });
 
 export function actionsOf(card: { body: Record<string, unknown> }) {

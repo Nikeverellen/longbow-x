@@ -9,7 +9,9 @@
     "build": "next build",
     "test:db": "vitest run tests/db",
     "build:agents": "eve build",
-    "dev:web": "next dev"
+    "dev:web": "next dev",
+    "report:speed": "tsx scripts/speed-report.ts",
+    "eval:structuring": "tsx scripts/eval-structuring.ts"
   },
   "license": "UNLICENSED",
   "type": "module",
@@ -28,6 +30,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
