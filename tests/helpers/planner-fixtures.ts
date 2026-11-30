@@ -2,6 +2,7 @@
 // migrations and seed, a store on it, a fake planner model and a fake Slack.
 import { freshDb } from "../db/harness";
 import { SqlPlanStore } from "../../lib/db/plan-store";
+import { SqlSignalStore } from "../../lib/db/signal-store";
 import type { PlannerModel } from "../../agents/planner/agent/lib/plan-flow";
 import { parsePersonaDirectory } from "../../lib/personas";
 
@@ -27,7 +28,8 @@ export function fakeModel(answers: string[]) {
 export async function plannerDb() {
   const db = await freshDb();
   const store = new SqlPlanStore((sql, params) => db.query(sql, params) as never);
-  return { db, store };
+  const signals = new SqlSignalStore((sql, params) => db.query(sql, params) as never);
+  return { db, store, signals };
 }
 
 export function fakeSlack() {

@@ -6,13 +6,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SqlPlanStore } from "../lib/db/plan-store";
+import type { SqlSignalStore } from "../lib/db/signal-store";
 import { describeFailure, handleMessage, type DmMessage } from "../agents/intake/agent/lib/dm";
 import { PlanBuildStepError } from "../agents/planner/agent/lib/plan-flow";
 import { directory, fakeSlack, plannerDb } from "./helpers/planner-fixtures";
 
 let db: PGlite;
 let store: SqlPlanStore;
-beforeEach(async () => ({ db, store } = await plannerDb()), 60_000);
+let signals: SqlSignalStore;
+beforeEach(async () => ({ db, store, signals } = await plannerDb()), 60_000);
 afterEach(() => vi.restoreAllMocks());
 
 const dm: DmMessage = { userId: "U0NICOLAS", isBot: false, isEdit: false, channelType: "im", text: "build plan", channelId: "D0OWNER", ts: "1.1" };
@@ -32,7 +34,7 @@ describe("A1 step 0: a failed build says where and why", () => {
     const model = async () => {
       throw Object.assign(new Error("Failed after 3 attempts"), { name: "AI_RetryError", lastError: new FakeGatewayAuthError() });
     };
-    expect(await handleMessage({ directory, store: () => store, model }, slack.api, dm)).toBe("build_failed");
+    expect(await handleMessage({ directory, store: () => store, signals: () => signals, model }, slack.api, dm)).toBe("build_failed");
     const reply = String(slack.calls.at(-1)!.body.text);
     expect(reply).toBe("Something went wrong building the plan (step: model, GatewayAuthenticationError, HTTP 401); nothing was saved.");
     const logged = String(log.mock.calls[0]![0]);
@@ -46,7 +48,7 @@ describe("A1 step 0: a failed build says where and why", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const slack = fakeSlack();
     const broken = { ...store, loadPlan: store.loadPlan.bind(store), loadFacts: async () => { throw new Error("plan store: market_facts returned HTTP 401"); } };
-    await handleMessage({ directory, store: () => broken as never, model: async () => ({ text: "", model: "x" }) }, slack.api, dm);
+    await handleMessage({ directory, store: () => broken as never, signals: () => signals, model: async () => ({ text: "", model: "x" }) }, slack.api, dm);
     expect(String(slack.calls.at(-1)!.body.text)).toContain("step: load_facts, Error");
   });
 

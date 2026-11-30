@@ -17,6 +17,10 @@ export interface Persona {
   readonly tier: Tier;
   /** What the persona's walls are scoped to (used by later tasks for RLS). */
   readonly scope: string;
+  /** Sends field notes that become signals (VX-05). */
+  readonly reportsNotes: boolean;
+  /** For a wholesaler's account manager: the wholesaler whose outlets she may name. */
+  readonly wholesalerId: string | null;
   readonly language: "en";
 }
 
@@ -27,6 +31,8 @@ export const PERSONAS: Readonly<Record<PersonaId, Persona>> = {
     role: "Sales rep",
     tier: "distributor",
     scope: "Zug & Luzern",
+    reportsNotes: true,
+    wholesalerId: null,
     language: "en",
   },
   sandra: {
@@ -35,6 +41,8 @@ export const PERSONAS: Readonly<Record<PersonaId, Persona>> = {
     role: "Account manager",
     tier: "wholesaler",
     scope: "AutoTeile Mitte AG",
+    reportsNotes: true,
+    wholesalerId: "autoteile-mitte",
     language: "en",
   },
   nicolas: {
@@ -43,6 +51,8 @@ export const PERSONAS: Readonly<Record<PersonaId, Persona>> = {
     role: "Territory owner",
     tier: "distributor",
     scope: "Switzerland × PCMO",
+    reportsNotes: false,
+    wholesalerId: null,
     language: "en",
   },
   brand_x: {
@@ -51,6 +61,8 @@ export const PERSONAS: Readonly<Record<PersonaId, Persona>> = {
     role: "Brand manager",
     tier: "brand",
     scope: "OEM range",
+    reportsNotes: false,
+    wholesalerId: null,
     language: "en",
   },
 };
