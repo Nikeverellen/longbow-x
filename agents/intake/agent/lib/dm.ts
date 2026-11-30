@@ -35,14 +35,26 @@ import {
   CONFIRM_ACTION,
   CORRECT_ACTION,
   CORRECT_REPLY,
+  FILE_ACTION,
+  GAP_ACTION,
+  GAP_FIXED_REPLY,
   LISTED_REPLY,
   SAVED_REPLY,
+  TERRITORY_ID,
+  applyCorrection,
+  awaitingCorrection,
   confirmNote,
+  correctGap,
   correctNote,
+  fileListedNote,
   handleNote,
+  listedMessage,
   summaryMessage,
+  type NoteResult,
   type StructuringModel,
 } from "./notes";
+import { transcribe as routerTranscribe, type TranscribeRequest } from "../../../../lib/router/transcription";
+import type { Gap } from "../../../../lib/db/signal-store";
 
 export interface SlackApi {
   request(operation: string, body: unknown): Promise<unknown>;
@@ -56,12 +68,28 @@ export interface DmDeps {
   /** Created on first use, like the plan store. */
   readonly signals: () => SignalStore;
   readonly structuringModel?: StructuringModel;
+  /** Downloads a Slack file (url_private) with the bot token. */
+  readonly downloadFile?: (url: string) => Promise<Uint8Array>;
+  /** Voice-to-text; defaults to lib/router's transcribe. */
+  readonly transcribe?: (r: TranscribeRequest) => Promise<{ text: string; model: string }>;
 }
+
+export interface AudioAttachment {
+  readonly url: string;
+  readonly mimeType: string;
+  readonly size?: number;
+}
+
+export const LISTED_COMMAND = /^\s*(listed|listed notes|show listed)\s*[.!?]?\s*$/i;
+/** Slack files over this are not transcribed. */
+export const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
 export interface DmMessage extends InboundMessage {
   readonly channelId: string;
   readonly ts: string;
   readonly threadTs?: string;
+  /** A voice note or audio file attached to the message. */
+  readonly audio?: AudioAttachment;
 }
 
 export const NOT_OWNER_REPLY = "Only the territory owner can build or approve the plan.";
@@ -144,20 +172,50 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
     }
   }
 
-  // A field note from a rep or a wholesaler's account manager (VX-05a, text path).
-  if (persona?.reportsNotes && m.text.trim() && !isGreeting(m.text)) {
-    try {
-      const r = await handleNote(
-        { store: deps.signals(), model: deps.structuringModel },
-        { personaId: persona.id, wholesalerId: persona.wholesalerId },
-        m.text.trim(),
-      );
+  // The owner asks for the notes listed for him (A8).
+  if (persona?.id === OWNER && LISTED_COMMAND.test(m.text)) {
+    const store = deps.signals();
+    const [listed, outlets] = await Promise.all([store.listListed(TERRITORY_ID), store.loadOutlets(TERRITORY_ID, null)]);
+    if (listed.length === 0) {
+      await say(slack, m, "Nothing is listed for you.");
+      return "listed_none";
+    }
+    for (const n of listed) await say(slack, m, ...messageArgs(listedMessage(n, outlets)));
+    return "listed_posted";
+  }
+
+  // A field note from a rep or a wholesaler's account manager: text (VX-05a) or voice (VX-05b).
+  const hasNote = (m.text.trim() && !isGreeting(m.text)) || m.audio;
+  if (persona?.reportsNotes && hasNote) {
+    const notes = { store: deps.signals(), model: deps.structuringModel };
+    const reporter = { personaId: persona.id, wholesalerId: persona.wholesalerId };
+    const post = async (r: NoteResult) => {
       if (r.kind === "listed") {
         await say(slack, m, LISTED_REPLY);
         return "note_listed";
       }
       await say(slack, m, ...messageArgs(summaryMessage(r)));
       return "note_summary_posted";
+    };
+    try {
+      if (m.audio) {
+        // One journey from the voice note to the signal: transcription and structuring share it.
+        const journeyId = `J-note-${crypto.randomUUID()}`;
+        const text = await transcribeAudio(deps, persona.wholesalerId, m.audio, journeyId);
+        if (!text.trim()) {
+          await say(slack, m, "I couldn't hear anything in that voice note; nothing was saved.");
+          return "voice_empty";
+        }
+        return await post(await handleNote({ ...notes, newJourneyId: () => journeyId }, reporter, { text: text.trim(), source: "voice" }));
+      }
+      // A reply after Correct is the correction, not a new note (A2).
+      const correcting = await awaitingCorrection(notes, persona.id);
+      if (correcting) {
+        const r = await applyCorrection(notes, reporter, correcting, m.text.trim());
+        await post(r);
+        return "note_corrected";
+      }
+      return await post(await handleNote(notes, reporter, m.text.trim()));
     } catch (e) {
       const d = describeFailure(e);
       console.error(`[note] structuring failed ${JSON.stringify(d)}`);
@@ -177,6 +235,8 @@ function messageArgs(msg: { text: string; blocks: unknown[] }): [string, Record<
 }
 
 export interface ButtonClick {
+  /** For a select menu: the chosen option's value. */
+  readonly selectedOptionValue?: string;
   readonly actionId: string;
   readonly value?: string;
   readonly userId: string;
@@ -187,6 +247,8 @@ export interface ButtonClick {
 /** Handles Approve / Change. Returns what it did, for the tests. */
 export async function handleClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
   if (click.actionId === CONFIRM_ACTION || click.actionId === CORRECT_ACTION) return handleNoteClick(deps, slack, click);
+  if (click.actionId === GAP_ACTION) return handleGapClick(deps, slack, click);
+  if (click.actionId === FILE_ACTION) return handleFileClick(deps, slack, click);
   if (click.actionId !== APPROVE_ACTION && click.actionId !== CHANGE_ACTION) return "not_ours";
   const target = parseButtonValue(click.value);
   if (!target) return "bad_value";
@@ -241,5 +303,72 @@ async function handleNoteClick(deps: DmDeps, slack: SlackApi, click: ButtonClick
   } else {
     await slack.request("chat.postMessage", { channel: click.channelId, text });
   }
-  return confirm ? "note_confirmed" : "note_corrected";
+  return confirm ? "note_confirmed" : "note_correct_asked";
+}
+
+async function replaceOrPost(slack: SlackApi, click: ButtonClick, text: string) {
+  if (click.messageTs) {
+    await slack.request("chat.update", { channel: click.channelId, ts: click.messageTs, text, blocks: [{ type: "section", text: { type: "mrkdwn", text } }] });
+  } else {
+    await slack.request("chat.postMessage", { channel: click.channelId, text });
+  }
+}
+
+const GAPS: readonly Gap[] = ["coverage", "share", "spec"];
+
+async function handleGapClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
+  const who = deps.directory[click.userId];
+  const [signalId, gap] = (click.selectedOptionValue ?? "").split("|");
+  if (!who || !signalId || !GAPS.includes(gap as Gap)) return "gap_refused";
+  const r = await correctGap({ store: deps.signals() }, signalId, who, gap as Gap);
+  if (!r.ok) {
+    await slack.request("chat.postMessage", { channel: click.channelId, text: "That note is no longer yours to change, so nothing changed." });
+    return "gap_refused";
+  }
+  // Keep the card (Confirm may still be needed); say what changed under it.
+  await slack.request("chat.postMessage", { channel: click.channelId, text: GAP_FIXED_REPLY(gap!) });
+  return "gap_corrected";
+}
+
+async function handleFileClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
+  if (deps.directory[click.userId] !== OWNER) {
+    await slack.request("chat.postMessage", { channel: click.channelId, text: "Only the territory owner files listed notes." });
+    return "file_refused_not_owner";
+  }
+  const [signalId, outletId, gap] = (click.selectedOptionValue ?? "").split("|");
+  if (!signalId || !outletId || !GAPS.includes(gap as Gap)) return "file_refused";
+  const store = deps.signals();
+  const outlets = await store.loadOutlets(TERRITORY_ID, null);
+  const outlet = outlets.find((o) => o.id === outletId);
+  if (!outlet) return "file_refused";
+  const r = await fileListedNote({ store }, { signalId, outletId, gap: gap as Gap, who: OWNER });
+  if (!r.ok) {
+    await slack.request("chat.postMessage", { channel: click.channelId, text: "That note was already filed, so nothing changed." });
+    return "file_refused";
+  }
+  await replaceOrPost(slack, click, `Filed to ${outlet.name}, ${outlet.town} on the ${gap} gap.`);
+  return "filed";
+}
+
+/** Downloads and transcribes a voice note, biased toward product terms and the sender's outlet names. */
+async function transcribeAudio(deps: DmDeps, wholesalerId: string | null, audio: AudioAttachment, journeyId: string): Promise<string> {
+  if (audio.size && audio.size > MAX_AUDIO_BYTES) throw new Error("voice note too large");
+  if (!deps.downloadFile) throw new Error("voice notes are not set up (no file download)");
+  const store = deps.signals();
+  const [bytes, outlets, competitors] = await Promise.all([
+    deps.downloadFile(audio.url),
+    store.loadOutlets(TERRITORY_ID, wholesalerId),
+    store.loadCompetitors(),
+  ]);
+  const biasWords = [...outlets.flatMap((o) => [o.name, o.town]), ...competitors.map((c) => c.name)];
+  const run = deps.transcribe ?? routerTranscribe;
+  const r = await run({
+    agent: "intake",
+    journeyId,
+    promptVersion: "intake/voice-v1",
+    audio: bytes,
+    mediaType: audio.mimeType,
+    biasWords,
+  });
+  return r.text;
 }

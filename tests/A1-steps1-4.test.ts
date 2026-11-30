@@ -53,7 +53,7 @@ describe("A1 step 1: Marco's note → English summary with Confirm / Correct", (
     const card = slack.calls.at(-1)!;
     expect(card.body.text).toBe("Garage Müller, Zug: wants 0W-20 hybrid, currently Castrol, delivery late twice. Correct?");
     expect(card.body.thread_ts).toBeUndefined();
-    expect(buttons(card).map((b) => b.action_id)).toEqual([CONFIRM_ACTION, CORRECT_ACTION]);
+    expect(buttons(card).map((b) => b.action_id)).toEqual([CONFIRM_ACTION, CORRECT_ACTION, "signal_gap"]);
     const [row] = await signalRows();
     expect(row).toMatchObject({ status: "pending", outlet_id: "garage-mueller", reported_by: "marco" });
   });
@@ -106,17 +106,17 @@ describe("A1 step 2: Confirm stores the signal on the gap", () => {
     expect(await labelRows()).toHaveLength(1);
   });
 
-  it("Correct discards the draft, asks for the note again, and is a label", async () => {
+  it("Correct asks what's wrong and keeps the draft pending (the fix itself is A2)", async () => {
     await makePlanLive(db);
     const d = deps([ANSWERS.mueller]);
     const slack = fakeSlack();
     await handleMessage(d, slack.api, dm("U0MARCO", NOTES.mueller));
     const value = buttons(slack.calls.at(-1)!).find((b) => b.action_id === CORRECT_ACTION)!.value;
     const tap = fakeSlack();
-    expect(await handleClick(d, tap.api, { actionId: CORRECT_ACTION, value, userId: "U0MARCO", channelId: "D0X" })).toBe("note_corrected");
-    expect(String(tap.calls[0]!.body.text)).toMatch(/Send the note again/);
-    expect((await signalRows())[0]).toMatchObject({ status: "discarded" });
-    expect((await labelRows())[0]).toMatchObject({ kind: "correct", who: "marco" });
+    expect(await handleClick(d, tap.api, { actionId: CORRECT_ACTION, value, userId: "U0MARCO", channelId: "D0X" })).toBe("note_correct_asked");
+    expect(String(tap.calls[0]!.body.text)).toMatch(/What's wrong\?/);
+    expect((await signalRows())[0]).toMatchObject({ status: "pending" });
+    expect((await labelRows())[0]).toMatchObject({ kind: "correct", who: "marco", change: { requested: true } });
   });
 });
 
