@@ -1,7 +1,7 @@
 "use client";
 // The one screen (spec §2): the market on top, the Territory Plan in the
 // centre, signals rising on the left, actions coming down on the right.
-// Polls /api/screen every 3 s, so it follows Slack live. Every number shows
+// Polls its data route every 3 s, so it follows Slack live. Every number shows
 // where it came from: seed, code or target.
 
 import { useCallback, useEffect, useState } from "react";
@@ -31,14 +31,20 @@ function GapChip({ gap }: { gap: string }) {
   return <span className={`sc-gap sc-gap-${gap}`}>{gap}</span>;
 }
 
-export function Screen() {
+export interface ScreenProps {
+  /** Public read-only view (longbow.team): no Build plan, nothing that changes data. */
+  readonly readOnly?: boolean;
+}
+
+export function Screen({ readOnly = false }: ScreenProps) {
+  const endpoint = readOnly ? "/api/public/screen" : "/api/owner/screen";
   const [m, setM] = useState<ScreenModel | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [building, setBuilding] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/screen", { cache: "no-store" });
+      const res = await fetch(endpoint, { cache: "no-store" });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
       setM(body as ScreenModel);
@@ -46,7 +52,7 @@ export function Screen() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, []);
+  }, [endpoint]);
 
   useEffect(() => {
     void load();
@@ -57,7 +63,7 @@ export function Screen() {
   const build = async () => {
     setBuilding("Building the plan from the market facts…");
     try {
-      const res = await fetch("/api/plan/build", { method: "POST" });
+      const res = await fetch("/api/owner/plan/build", { method: "POST" });
       const body = await res.json();
       setBuilding(body.ok ? (body.sentToSlack ? "Draft sent to your Slack: Approve or Change there." : "Draft saved.") : `Couldn't build: ${body.error}`);
       void load();
@@ -72,7 +78,7 @@ export function Screen() {
   return (
     <main className="sc-page">
       <header className="sc-top lb-blueprint">
-        <div className="sc-eyebrow">OUTSIDE-IN</div>
+        <div className="sc-eyebrow">OUTSIDE-IN{readOnly ? " · READ-ONLY DEMO ON INVENTED DATA" : ""}</div>
         <h1 className="sc-title">{m.territory}</h1>
         <div className="sc-market">
           <section>
@@ -117,7 +123,7 @@ export function Screen() {
               <h2 className="sc-colhead">Territory Plan</h2>
               <span className={`sc-status ${live ? "sc-status-live" : ""}`}>{live ? "Live" : "Open"}</span>
             </div>
-            {!live && (
+            {!live && !readOnly && (
               <div className="sc-build">
                 <button className="sc-btn" onClick={build} disabled={building === "Building the plan from the market facts…"}>Build plan</button>
                 {building && <span className="sc-muted">{building}</span>}
@@ -177,7 +183,7 @@ export function Screen() {
         </section>
       </div>
       <footer className="sc-foot sc-muted">
-        {error ? `Not updating: ${error}` : `Live · updated ${new Date(m.updatedAt).toLocaleTimeString("en-GB")}`} · Fake demo data only
+        {error ? `Not updating: ${error}` : `Live · updated ${new Date(m.updatedAt).toLocaleTimeString("en-GB")}`} · Fake demo data only{readOnly ? " · Read-only demo" : ""}
       </footer>
     </main>
   );

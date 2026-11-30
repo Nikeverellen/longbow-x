@@ -1,9 +1,11 @@
-import { buildScreenModel } from "../../../lib/screen/model";
-import { screenDeps } from "../../../lib/screen/server";
+import { buildScreenModel } from "../../../../lib/screen/model";
+import { screenDeps } from "../../../../lib/screen/server";
+import { checkScreenAuth } from "../../../../lib/screen/auth";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (checkScreenAuth(request.headers.get("authorization")) !== "ok") return new Response("Owner only.", { status: 401 });
   // Local design check only: a saved model instead of the database. Never in production.
   const fixture = process.env.NODE_ENV !== "production" ? process.env.LONGBOW_SCREEN_FIXTURE : undefined;
   if (fixture) {

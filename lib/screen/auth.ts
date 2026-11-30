@@ -1,6 +1,11 @@
 // Owner-only access to the screen (spec §2: "Owner view only"). HTTP Basic
 // auth against LONGBOW_SCREEN_PASSWORD. Without it set, the screen is closed.
 
+/** The owner's screen and every route that can change something. Everything else is the public demo. */
+export function isOwnerPath(pathname: string): boolean {
+  return pathname === "/owner" || pathname.startsWith("/owner/") || pathname.startsWith("/api/owner/") || pathname === "/api/owner";
+}
+
 export type AuthResult = "ok" | "unconfigured" | "denied";
 
 function equal(a: string, b: string): boolean {
