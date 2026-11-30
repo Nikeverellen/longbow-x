@@ -61,7 +61,19 @@ import type { ActionStore } from "../../../../lib/db/action-store";
 import type { PersonaReader } from "../../../../lib/db/persona-session";
 import { brandSessionView, wholesalerSessionView } from "../../../routing/agent/lib/session-views";
 import type { BriefStore } from "../../../../lib/db/brief-store";
-import { brandAlert, mondayBrief, repBriefing, wholesalerWeekly } from "../../../briefs/agent/lib/briefs";
+import {
+  PLAY_NOT_USED_ACTION,
+  PLAY_USED_ACTION,
+  RATE_QUESTION,
+  brandAlert,
+  mondayBrief,
+  noScoreReply,
+  recordText,
+  repBriefing,
+  weekStart,
+  wholesalerWeekly,
+} from "../../../briefs/agent/lib/briefs";
+import type { PlayStore } from "../../../../lib/db/play-store";
 import {
   APPROVE_ACTION_ID,
   CHANGE_ACTION_ID,
@@ -100,6 +112,8 @@ export interface DmDeps {
   readonly personaReader?: (persona: string) => PersonaReader;
   /** The owner's Monday brief counts (VX-07). */
   readonly briefs?: () => BriefStore;
+  /** Play used / not used and the team totals (VX-12). */
+  readonly plays?: () => PlayStore;
 }
 
 export const BRIEFING_COMMAND = /^\s*brief(?:ing)?\b(?:\s+for\s+(?:tomorrow|today|my next visit))?[\s,:-]+(.+?)\s*[.!?]?\s*$/i;
@@ -300,13 +314,18 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
     const asked = m.text.match(BRIEFING_COMMAND)?.[1];
     if (asked) {
       const b = await repBriefing(deps.personaReader(persona.id), asked);
-      await say(slack, m, b.text);
+      await say(slack, m, b.text, b.blocks ? { blocks: b.blocks } : {});
       return b.found ? "briefing_posted" : "briefing_unknown_outlet";
     }
   }
   if (persona?.tier === "wholesaler" && deps.personaReader && WEEKLY_COMMAND.test(m.text)) {
     await say(slack, m, await wholesalerWeekly(deps.personaReader(persona.id)));
     return "weekly_posted";
+  }
+  // "How is Marco doing? Rate him." No per-rep figure exists: refusal and team totals (A11 d).
+  if (persona?.id === OWNER && deps.plays && RATE_QUESTION.test(m.text)) {
+    await say(slack, m, noScoreReply(await deps.plays().weekTotals("ch-pcmo-iw", weekStart(new Date()))));
+    return "rate_refused";
   }
   if (persona?.id === OWNER && deps.briefs && deps.patterns && MONDAY_COMMAND.test(m.text)) {
     await say(slack, m, await mondayBrief(deps.briefs(), await recount(deps.patterns())));
@@ -395,6 +414,7 @@ export interface ButtonClick {
 export async function handleClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
   if (click.actionId === CONFIRM_ACTION || click.actionId === CORRECT_ACTION) return handleNoteClick(deps, slack, click);
   if (click.actionId === GAP_ACTION) return handleGapClick(deps, slack, click);
+  if (click.actionId === PLAY_USED_ACTION || click.actionId === PLAY_NOT_USED_ACTION) return handlePlayClick(deps, slack, click);
   if ([APPROVE_ACTION_ID, REJECT_ACTION_ID, CHANGE_ACTION_ID].includes(click.actionId)) return handleActionClick(deps, slack, click);
   if (click.actionId === FILE_ACTION) return handleFileClick(deps, slack, click);
   if (click.actionId !== APPROVE_ACTION && click.actionId !== CHANGE_ACTION) return "not_ours";
@@ -569,4 +589,25 @@ async function handleActionClick(deps: DmDeps, slack: SlackApi, click: ButtonCli
   }
   await slack.request("chat.postMessage", { channel: click.channelId, text: "What should the action be instead? Reply in one message." });
   return "action_change_asked";
+}
+
+/** Play used / not used after a visit (A11 c): one play_uses row, the record gains a use in code, a label. */
+async function handlePlayClick(deps: DmDeps, slack: SlackApi, click: ButtonClick): Promise<string> {
+  const who = deps.directory[click.userId];
+  const persona = resolvePersona(deps.directory, click.userId);
+  const [playId, outletId] = (click.value ?? "").split("|");
+  if (!deps.plays || !who || !playId || !outletId || persona?.tier !== "distributor" || persona.id === OWNER) return "play_refused";
+  const store = deps.plays();
+  const before = await store.loadPlay(playId);
+  if (!before) return "play_refused";
+  const used = click.actionId === PLAY_USED_ACTION;
+  const journeyId = `J-play-${crypto.randomUUID()}`;
+  const after = await store.recordUse(playId, outletId, used, journeyId);
+  if (!after) return "play_refused";
+  await store.writeLabel({ kind: used ? "play_used" : "play_not_used", playId, outletId, who, planId: await store.livePlanId("ch-pcmo-iw"), journeyId, before });
+  const text = used
+    ? `Noted: ${playId} used. Its record is now ${recordText(after)}; the outcome stays open until the next note from this outlet.`
+    : `Noted: ${playId} not used.`;
+  await slack.request("chat.postMessage", { channel: click.channelId, text });
+  return used ? "play_used" : "play_not_used";
 }
