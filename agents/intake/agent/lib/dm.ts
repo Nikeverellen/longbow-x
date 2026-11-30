@@ -55,6 +55,8 @@ import {
 } from "./notes";
 import { transcribe as routerTranscribe, type TranscribeRequest } from "../../../../lib/router/transcription";
 import type { Gap } from "../../../../lib/db/signal-store";
+import type { PatternStore } from "../../../../lib/db/pattern-store";
+import { brandView, ownerView, recount, wholesalerView } from "../../../routing/agent/lib/patterns";
 
 export interface SlackApi {
   request(operation: string, body: unknown): Promise<unknown>;
@@ -72,6 +74,20 @@ export interface DmDeps {
   readonly downloadFile?: (url: string) => Promise<Uint8Array>;
   /** Voice-to-text; defaults to lib/router's transcribe. */
   readonly transcribe?: (r: TranscribeRequest) => Promise<{ text: string; model: string }>;
+  /** Pattern count after every filed signal (VX-06a). Absent: no recount. */
+  readonly patterns?: () => PatternStore;
+}
+
+export const PATTERNS_COMMAND = /^\s*(patterns?|what'?s rising|signals)\s*[.!?]?\s*$/i;
+
+/** Recount patterns after a signal was filed or changed. A failure is logged, never shown as a failed tap. */
+async function recountAfterTap(deps: DmDeps): Promise<void> {
+  if (!deps.patterns) return;
+  try {
+    await recount(deps.patterns());
+  } catch (e) {
+    console.error(`[patterns] recount failed ${JSON.stringify(describeFailure(e))}`);
+  }
 }
 
 export interface AudioAttachment {
@@ -170,6 +186,22 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
         return "build_failed";
       }
     }
+  }
+
+  // "patterns": each level sees what it may (VX-06a, rule 4).
+  if (persona && deps.patterns && PATTERNS_COMMAND.test(m.text)) {
+    const world = await recount(deps.patterns());
+    const lines = !world.plan
+      ? ["There's no Live plan yet, so nothing is counted."]
+      : persona.tier === "wholesaler" && persona.wholesalerId
+        ? wholesalerView(world, persona.wholesalerId)
+        : persona.id === OWNER
+          ? ownerView(world)
+          : persona.tier === "brand"
+            ? brandView(world)
+            : ["Your notes stay on your outlets; patterns are counted across outlets and go to the owner."];
+    await say(slack, m, lines.length ? lines.map((l) => `• ${l}`).join("\n") : "No pattern yet.");
+    return "patterns_posted";
   }
 
   // The owner asks for the notes listed for him (A8).
@@ -303,6 +335,7 @@ async function handleNoteClick(deps: DmDeps, slack: SlackApi, click: ButtonClick
   } else {
     await slack.request("chat.postMessage", { channel: click.channelId, text });
   }
+  if (confirm) await recountAfterTap(deps);
   return confirm ? "note_confirmed" : "note_correct_asked";
 }
 
@@ -327,6 +360,7 @@ async function handleGapClick(deps: DmDeps, slack: SlackApi, click: ButtonClick)
   }
   // Keep the card (Confirm may still be needed); say what changed under it.
   await slack.request("chat.postMessage", { channel: click.channelId, text: GAP_FIXED_REPLY(gap!) });
+  await recountAfterTap(deps);
   return "gap_corrected";
 }
 
@@ -347,6 +381,7 @@ async function handleFileClick(deps: DmDeps, slack: SlackApi, click: ButtonClick
     return "file_refused";
   }
   await replaceOrPost(slack, click, `Filed to ${outlet.name}, ${outlet.town} on the ${gap} gap.`);
+  await recountAfterTap(deps);
   return "filed";
 }
 

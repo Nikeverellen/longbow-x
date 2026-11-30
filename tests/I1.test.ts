@@ -35,7 +35,7 @@ describe("I1 swap the model by config", () => {
     const { model } = routedModel({
       agent: "structuring",
       journeyId: "J-I1-1",
-      promptVersion: "structuring/v1",
+      promptVersion: "structuring/v2",
       config,
       sink,
       modelFactory: mocks.factory,

@@ -9,7 +9,7 @@ export default defineAgent({
   // Slack messages must never be able to run commands. Each agent's task adds only
   // the tools it needs as files under agent/tools/.
   defaultTools: false,
-  model: eveRoutedModel({ agent: "structuring", promptVersion: "structuring/v1" }),
+  model: eveRoutedModel({ agent: "structuring", promptVersion: "structuring/v2" }),
   experimental: {
     // Delete eve's workflow run data when a run ends (test C3: nothing stored outside our Postgres).
     workflow: { retention: 0 },

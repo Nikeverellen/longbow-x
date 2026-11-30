@@ -47,7 +47,7 @@ describe("Mistral direct", () => {
   it("the key never appears in the trace row", async () => {
     const sink = new InMemoryTraceSink();
     const { model } = routedModel({
-      agent: "structuring", journeyId: "J-M-1", promptVersion: "structuring/v1",
+      agent: "structuring", journeyId: "J-M-1", promptVersion: "structuring/v2",
       config: loadRouterConfig({ env: {} }), sink, modelFactory: mockFactory().factory, env: { MISTRAL_API_KEY: FAKE_KEY },
     });
     await generateText({ model, prompt: "fake note" });

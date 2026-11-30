@@ -60,7 +60,7 @@ describe("A2: Correct → 'not Castrol, Total' → stored signal shows Total", (
       correction: "not Castrol, Total",
       before: { competitor_id: "castrol" },
       expected: { competitor_id: "total" },
-      promptVersion: "structuring/v1",
+      promptVersion: "structuring/v2",
     });
   });
 

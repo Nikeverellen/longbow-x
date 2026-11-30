@@ -46,7 +46,7 @@ describe("C5 traces and router", () => {
     const { text } = await routerGenerateText({
       agent: "structuring",
       journeyId: "J-TEST-0001",
-      promptVersion: "structuring/v1",
+      promptVersion: "structuring/v2",
       config,
       sink,
       modelFactory: mocks.factory,
@@ -67,7 +67,7 @@ describe("C5 traces and router", () => {
       agent: "structuring",
       route: "small",
       model: "mistral/mistral-small-latest",
-      prompt_version: "structuring/v1",
+      prompt_version: "structuring/v2",
       input_tokens: 120,
       output_tokens: 30,
       cost_usd: 0.00042,

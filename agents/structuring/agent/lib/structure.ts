@@ -14,7 +14,7 @@
 import { z } from "zod";
 import type { CompetitorRow, Gap, LivePlan, OutletRow } from "../../../../lib/db/signal-store";
 
-export const STRUCTURING_PROMPT_VERSION = "structuring/v1";
+export const STRUCTURING_PROMPT_VERSION = "structuring/v2";
 /** Below this, the note is listed for the owner instead of filed. */
 export const MIN_CONFIDENCE = 0.6;
 
@@ -30,7 +30,7 @@ Rules:
 - outlet: the outlet's name exactly as written in the note, and its town if given. Pick from the outlet list when one clearly matches; otherwise give what the note says. Never invent one.
 - competitor: the competitor named in the note, or null.
 - points: two to four very short English phrases a sales director can scan, e.g. "wants 0W-20 hybrid", "currently Castrol", "delivery late 2×". Only facts from the note. Do not add numbers that are not in the note.
-- topic: a short lowercase key for "the same thing", e.g. "0w20-hybrid", "castrol-rebate", "late-delivery".
+- topic: a short lowercase key for "the same thing", e.g. "0w20-hybrid", "castrol-rebate", "late-delivery". If the note is about the same thing as one of the known topics, use that topic exactly; patterns are counted by topic.
 - confidence: 0 to 1, how sure you are about the outlet and the gaps together.
 - Keep the note's own words (product terms, garage names) unchanged where you quote them.
 

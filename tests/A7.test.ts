@@ -122,3 +122,19 @@ describe("A7: changing a seeded fact changes the output", () => {
     );
   });
 });
+
+// ------------------------------------------- pattern half (VX-06a) --
+import { recount as recountPatterns, ownerView as ownerPatternView } from "../agents/routing/agent/lib/patterns";
+import { patternDb } from "./helpers/pattern-fixtures";
+
+describe("A7: the pattern count comes from code, and follows the database", () => {
+  it("changing a count in the database changes the message", async () => {
+    const x = await patternDb();
+    const before = ownerPatternView(await recountPatterns(x.store)).join("\n");
+    expect(before).toContain("0W-20: 5 outlets via 1 wholesaler on the spec gap");
+    await x.add("marco", "garage-mueller", "0w20-hybrid", ["spec"]);
+    const after = ownerPatternView(await recountPatterns(x.store)).join("\n");
+    expect(after).toContain("6 outlets via 2 wholesalers on the spec gap");
+    expect((await x.patterns()).find((p) => p.scope_level === "territory" && p.topic === "0w20-hybrid")!.outlet_count).toBe(6);
+  }, 60_000);
+});

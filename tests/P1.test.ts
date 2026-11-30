@@ -75,7 +75,7 @@ describe("P1: one complete label per tap", () => {
       expect(r.original_output, String(r.kind)).not.toBeNull();
       expect(r.who, String(r.kind)).toMatch(/^(nicolas|marco)$/);
       expect(r.model, String(r.kind)).toMatch(/^mock\//);
-      expect(r.prompt_version, String(r.kind)).toMatch(/^(planner|structuring)\/v1$/);
+      expect(r.prompt_version, String(r.kind)).toMatch(/^(planner\/v1|structuring\/v2)$/);
       expect(r.plan_id, String(r.kind)).toBe("plan-ch-pcmo");
       expect(String(r.journey_id), String(r.kind)).toMatch(/^J-(plan|note)-/);
       if (r.kind !== "confirm" && r.kind !== "approve") expect(r.change, String(r.kind)).not.toBeNull();
