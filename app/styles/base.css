@@ -1,0 +1,112 @@
+/* Base element styles and the shared type classes. Tokens only. */
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--lb-paper);
+  color: var(--lb-body);
+  font-family: var(--lb-font-ui);
+  font-size: var(--lb-fs-body);
+  line-height: var(--lb-lh-body);
+  font-weight: var(--lb-fw-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Numbers line up everywhere they are read as a column. */
+.lb-num,
+table, .lb-kpi, .lb-kpi-xl { font-variant-numeric: tabular-nums; }
+
+a { color: inherit; }
+
+:focus-visible {
+  outline: var(--lb-focus-w) solid var(--lb-coral);
+  outline-offset: var(--lb-focus-w);
+  border-radius: var(--lb-r-btn);
+}
+
+/* ---- type scale ---- */
+
+.lb-display {
+  font-size: var(--lb-fs-display); line-height: var(--lb-lh-display);
+  font-weight: var(--lb-fw-display); letter-spacing: var(--lb-tr-display);
+  margin: 0;
+}
+.lb-h1 {
+  font-size: var(--lb-fs-h1); line-height: var(--lb-lh-h1);
+  font-weight: var(--lb-fw-h1); letter-spacing: var(--lb-tr-h1);
+  margin: 0;
+}
+.lb-h2 {
+  font-size: var(--lb-fs-h2); line-height: var(--lb-lh-h2);
+  font-weight: var(--lb-fw-h2); margin: 0; color: var(--lb-ink);
+}
+.lb-kpi-xl {
+  font-size: var(--lb-fs-kpi-xl); line-height: var(--lb-lh-kpi-xl);
+  font-weight: var(--lb-fw-kpi-xl); letter-spacing: var(--lb-tr-kpi-xl);
+}
+.lb-kpi {
+  font-size: var(--lb-fs-kpi); line-height: var(--lb-lh-kpi);
+  font-weight: var(--lb-fw-kpi); color: var(--lb-ink);
+}
+.lb-body { font-size: var(--lb-fs-body); line-height: var(--lb-lh-body); }
+.lb-meta { font-size: var(--lb-fs-meta); line-height: var(--lb-lh-meta); color: var(--lb-muted); }
+.lb-meta-on-paper { color: var(--lb-body); }
+
+.lb-eyebrow {
+  font-family: var(--lb-font-mono);
+  font-size: var(--lb-fs-eyebrow); line-height: var(--lb-lh-eyebrow);
+  font-weight: var(--lb-fw-eyebrow);
+  text-transform: uppercase; letter-spacing: var(--lb-tr-eyebrow);
+  color: var(--lb-muted);
+}
+.lb-eyebrow-on-navy { color: var(--lb-on-navy-faint); }
+
+.lb-mono {
+  font-family: var(--lb-font-mono);
+  font-size: var(--lb-fs-num); line-height: var(--lb-lh-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-brand { font-family: var(--lb-font-brand); }
+
+.lb-on-navy { color: var(--lb-on-navy); }
+.lb-on-navy-muted { color: var(--lb-on-navy-muted); }
+.lb-on-navy-faint { color: var(--lb-on-navy-faint); }
+.lb-coral-text { color: var(--lb-coral-text); }
+.lb-ink { color: var(--lb-ink); }
+
+/* Dotted underline marks a number that opens its fact. Never colour alone:
+   the affordance is the underline plus the cursor plus the aria-label. */
+.lb-factable {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-bottom: var(--lb-border-w) dotted var(--lb-line-strong);
+  font-variant-numeric: tabular-nums;
+}
+.lb-factable:hover { border-bottom-color: var(--lb-coral); }
+.lb-factable-on-navy { border-bottom-color: var(--lb-line-on-navy); }
+
+.lb-visually-hidden {
+  position: absolute; width: 1px; height: 1px;
+  padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* Phase 2 of the brief adds motion. Until then nothing animates, and this
+   block stays here so the rule is already in place when it does. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: var(--lb-t-fast) !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: var(--lb-t-fast) !important;
+  }
+}
