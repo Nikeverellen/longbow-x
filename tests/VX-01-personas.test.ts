@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DM_ONLY_REPLY,
-  HOLDING_REPLY,
+  HELP_REPLY,
   PERSONAS,
   decide,
   parsePersonaDirectory,
@@ -86,9 +86,10 @@ describe("who gets an answer", () => {
     expect(decide(directory, { ...dm("U0MARCO"), isEdit: true }).kind).toBe("ignore");
   });
 
-  it("anything other than a greeting gets the holding reply, never a model turn", () => {
+  it("anything else gets what that persona can do, never a model turn", () => {
     const d = decide(directory, dm("U0MARCO", "Garage Müller wants 0W-20"));
-    expect(d).toMatchObject({ kind: "reply", text: HOLDING_REPLY });
+    expect(d).toMatchObject({ kind: "reply", text: HELP_REPLY.marco });
+    expect(decide(directory, dm("U0NICOLAS", "ok thanks"))).toMatchObject({ text: expect.stringContaining("build plan") });
   });
 });
 
