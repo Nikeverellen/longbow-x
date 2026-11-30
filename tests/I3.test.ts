@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { handleMessage } from "../agents/intake/agent/lib/dm";
 import { InMemoryTraceSink } from "../lib/router";
-import { BASE_BIAS_WORDS, transcribe } from "../lib/router/transcription";
+import { BASE_BIAS_WORDS, biasTerms, transcribe } from "../lib/router/transcription";
 import { makePlanLive } from "./db/harness";
 import { fakeSlack } from "./helpers/planner-fixtures";
 import { ANSWERS, NOTES } from "./helpers/note-fixtures";
@@ -30,6 +30,10 @@ beforeEach(async () => {
 }, 60_000);
 
 describe("I3 (offline): a voice note goes through transcription, then the same pipeline", () => {
+  it("bias terms are single words: names split, punctuation dropped, no duplicates", () => {
+    expect(biasTerms(["Auto Brunner", "Garage Kälin", "Auto Huber", "0W-20", "Castrol,", " DX2 "])).toEqual(["Auto", "Brunner", "Garage", "Kälin", "Huber", "0W-20", "Castrol", "DX2"]);
+  });
+
   it("downloads, transcribes with the bias list, and stores a voice signal with the transcript as the quote", async () => {
     const asked: { url?: string; bias?: readonly string[]; journeyId?: string; agent?: string } = {};
     const d = w.deps([ANSWERS.mueller], {
@@ -84,7 +88,9 @@ describe("I3 (offline): a voice note goes through transcription, then the same p
     const r = await transcribe({ agent: "intake", journeyId: "J-I3", promptVersion: "intake/voice-v1", audio: new Uint8Array([1]), mediaType: "audio/webm", biasWords: ["Garage Müller"], factory: factory as never, sink, env: {} });
     expect(r.text).toBe(NOTES.mueller);
     const bias = (sent?.mistral as { contextBias: string[] }).contextBias;
-    expect(bias).toEqual(expect.arrayContaining([...BASE_BIAS_WORDS, "Garage Müller"]));
+    expect(bias).toEqual(expect.arrayContaining([...BASE_BIAS_WORDS, "Garage", "Müller"]));
+    // Mistral refuses terms with spaces or commas (live 400 on "Auto Brunner").
+    for (const t of bias) expect(t).not.toMatch(/[\s,]/);
     expect(sink.rows).toHaveLength(1);
     expect(sink.rows[0]).toMatchObject({ journey_id: "J-I3", agent: "intake", route: "transcribe", audio_seconds: 60, cost_usd: 0.003 });
     expect(JSON.stringify(sink.rows[0])).not.toContain("Müller");
