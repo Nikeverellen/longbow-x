@@ -178,15 +178,21 @@ export class SupabasePatternStore implements PatternStore {
   }
 
   async loadCountable(territoryId: string, since: Date) {
-    const rows = await this.rest(
-      `signals?territory_id=eq.${encodeURIComponent(territoryId)}&status=eq.confirmed&heard_at=gte.${encodeURIComponent(since.toISOString())}` +
-        "&select=id,status,outlet_id,topic,gaps,heard_at,product,spec,outlets(wholesaler_id)",
-    );
+    // No embedded join: signals has two foreign keys to outlets (outlet_id and
+    // suggested_outlet_id), which PostgREST answers with HTTP 300. Map in code.
+    const [rows, outlets] = await Promise.all([
+      this.rest(
+        `signals?territory_id=eq.${encodeURIComponent(territoryId)}&status=eq.confirmed&heard_at=gte.${encodeURIComponent(since.toISOString())}` +
+          "&select=id,status,outlet_id,topic,gaps,heard_at,product,spec",
+      ),
+      this.loadOutlets(territoryId),
+    ]);
+    const wholesalerOf = new Map(outlets.map((o) => [o.id, o.wholesaler_id]));
     return rows.map((r) => ({
       id: String(r.id),
       status: String(r.status),
       outlet_id: (r.outlet_id as string | null) ?? null,
-      wholesaler_id: ((r.outlets as { wholesaler_id?: string } | null)?.wholesaler_id) ?? null,
+      wholesaler_id: r.outlet_id ? (wholesalerOf.get(String(r.outlet_id)) ?? null) : null,
       topic: (r.topic as string | null) ?? null,
       gaps: pgArray(r.gaps) as Gap[],
       heard_at: String(r.heard_at),

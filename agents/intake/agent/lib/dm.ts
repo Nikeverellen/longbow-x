@@ -190,7 +190,15 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
 
   // "patterns": each level sees what it may (VX-06a, rule 4).
   if (persona && deps.patterns && PATTERNS_COMMAND.test(m.text)) {
-    const world = await recount(deps.patterns());
+    let world: Awaited<ReturnType<typeof recount>>;
+    try {
+      world = await recount(deps.patterns());
+    } catch (e) {
+      const d = describeFailure(e);
+      console.error(`[patterns] view failed ${JSON.stringify(d)}`);
+      await say(slack, m, `I couldn't count the patterns (${d.error}${d.status ? `, HTTP ${d.status}` : ""}). Try again.`);
+      return "patterns_failed";
+    }
     const lines = !world.plan
       ? ["There's no Live plan yet, so nothing is counted."]
       : persona.tier === "wholesaler" && persona.wholesalerId
