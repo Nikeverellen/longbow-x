@@ -12,6 +12,10 @@ import { handleClick, handleMessage, type DmDeps, type DmMessage } from "../agen
 import { APPROVE_ACTION, CHANGE_ACTION } from "../agents/planner/agent/lib/plan-flow";
 import { GOOD_DRAFT, directory, fakeModel, fakeSlack, plannerDb } from "./helpers/planner-fixtures";
 
+// Each test message gets its own Slack ts: one Slack message = one journey (C2).
+let __tsCounter = 0;
+const nextTs = () => `1700000000.${String(++__tsCounter).padStart(6, "0")}`;
+
 let db: PGlite;
 let store: SqlPlanStore;
 let signals: SqlSignalStore;
@@ -21,7 +25,7 @@ beforeEach(async () => {
 }, 60_000);
 
 const dm = (userId: string, text: string): DmMessage => ({
-  userId, isBot: false, isEdit: false, channelType: "im", text, channelId: "D0OWNER", ts: "1700000000.000100",
+  userId, isBot: false, isEdit: false, channelType: "im", text, channelId: "D0OWNER", ts: nextTs(),
 });
 
 function deps(answers = [GOOD_DRAFT]): DmDeps & { calls: ReturnType<typeof fakeModel>["calls"] } {

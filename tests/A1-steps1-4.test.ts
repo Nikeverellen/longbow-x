@@ -14,6 +14,10 @@ import { makePlanLive } from "./db/harness";
 import { directory, fakeSlack, plannerDb } from "./helpers/planner-fixtures";
 import { ANSWERS, NOTES, fakeStructuring } from "./helpers/note-fixtures";
 
+// Each test message gets its own Slack ts: one Slack message = one journey (C2).
+let __tsCounter = 0;
+const nextTs = () => `1700000000.${String(++__tsCounter).padStart(6, "0")}`;
+
 let db: PGlite;
 let store: SqlPlanStore;
 let signals: SqlSignalStore;
@@ -22,7 +26,7 @@ beforeEach(async () => {
 }, 60_000);
 
 const dm = (userId: string, text: string): DmMessage => ({
-  userId, isBot: false, isEdit: false, channelType: "im", text, channelId: `D0${userId}`, ts: "1700000000.000100",
+  userId, isBot: false, isEdit: false, channelType: "im", text, channelId: `D0${userId}`, ts: nextTs(),
 });
 const deps = (answers: unknown[]): DmDeps & { calls: ReturnType<typeof fakeStructuring>["calls"] } => {
   const f = fakeStructuring(answers);
@@ -102,7 +106,10 @@ describe("A1 step 2: Confirm stores the signal on the gap", () => {
     const value = buttons(slack.calls.at(-1)!).find((b) => b.action_id === CONFIRM_ACTION)!.value;
     expect(await handleClick(d, fakeSlack().api, { actionId: CONFIRM_ACTION, value, userId: "U0NICOLAS", channelId: "D0X" })).toBe("note_confirm_refused");
     expect(await handleClick(d, fakeSlack().api, { actionId: CONFIRM_ACTION, value, userId: "U0MARCO", channelId: "D0X" })).toBe("note_confirmed");
-    expect(await handleClick(d, fakeSlack().api, { actionId: CONFIRM_ACTION, value, userId: "U0MARCO", channelId: "D0X" })).toBe("note_confirm_refused");
+    // A repeated Confirm (a retry) changes nothing and posts nothing (C2).
+    const again = fakeSlack();
+    expect(await handleClick(d, again.api, { actionId: CONFIRM_ACTION, value, userId: "U0MARCO", channelId: "D0X" })).toBe("note_already_confirmed");
+    expect(again.calls).toHaveLength(0);
     expect(await labelRows()).toHaveLength(1);
   });
 

@@ -149,6 +149,11 @@ const isQuestion = (t: string) => /\?\s*$/.test(t.trim());
 /** Asks about something only the brand may see. */
 const asksBrandOnly = (t: string) => /\b(net price|price to the distributor|brand.?only|margin|purchase price)\b/i.test(t);
 
+/** One Slack message = one journey ID, so a retried or resumed event is recognised (C2). */
+export function slackJourney(kind: "note" | "plan", m: { channelId: string; ts: string }): string {
+  return `J-${kind}-${m.channelId}-${m.ts}`;
+}
+
 export const PATTERNS_COMMAND = /^\s*(patterns?|what'?s rising|signals)\s*[.!?]?\s*$/i;
 
 /** Recount patterns after a signal was filed or changed. A failure is logged, never shown as a failed tap. */
@@ -252,9 +257,13 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
       await say(slack, m, NOT_OWNER_REPLY);
       return "refused_build";
     }
+    // One Slack message = one journey: a retried or resumed event doesn't build a second draft (C2).
+    const journeyId = slackJourney("plan", m);
+    const current = await deps.store().loadPlan("plan-ch-pcmo");
+    if (current?.journey_id === journeyId) return "duplicate_ignored";
     await say(slack, m, BUILDING_REPLY);
     try {
-      const draft = await buildDraft({ store: deps.store(), model: deps.model });
+      const draft = await buildDraft({ store: deps.store(), model: deps.model, newJourneyId: () => journeyId });
       await say(slack, m, ...messageArgs(draftMessage(draft)));
       return "draft_posted";
     } catch (e) {
@@ -452,10 +461,13 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
       await say(slack, m, ...messageArgs(summaryMessage(r)));
       return "note_summary_posted";
     };
+    // One Slack message = one journey: a retried or resumed event makes no second model call,
+    // signal or message (C2).
+    const journeyId = slackJourney("note", m);
+    if (await notes.store.findByJourney(journeyId)) return "duplicate_ignored";
     try {
       if (m.audio) {
         // One journey from the voice note to the signal: transcription and structuring share it.
-        const journeyId = `J-note-${crypto.randomUUID()}`;
         const text = await transcribeAudio(deps, persona.wholesalerId, m.audio, journeyId);
         if (!text.trim()) {
           await say(slack, m, "I couldn't hear anything in that voice note; nothing was saved.");
@@ -470,7 +482,7 @@ export async function handleMessage(deps: DmDeps, slack: SlackApi, m: DmMessage)
         await post(r);
         return "note_corrected";
       }
-      return await post(await handleNote(notes, reporter, m.text.trim()));
+      return await post(await handleNote({ ...notes, newJourneyId: () => journeyId }, reporter, m.text.trim()));
     } catch (e) {
       const d = describeFailure(e);
       console.error(`[note] structuring failed ${JSON.stringify(d)}`);
@@ -550,6 +562,15 @@ async function handleNoteClick(deps: DmDeps, slack: SlackApi, click: ButtonClick
   const flow = { store: deps.signals(), model: deps.structuringModel };
   const confirm = click.actionId === CONFIRM_ACTION;
   const r = confirm ? await confirmNote(flow, signalId, who) : await correctNote(flow, signalId, who);
+  if (!r.ok && confirm) {
+    // A repeated Confirm by the same person (a retry or a resumed run) is not an error:
+    // no second message, and the recount below finds nothing new to send (C2).
+    const s = await flow.store.loadSignal(signalId);
+    if (s?.status === "confirmed" && s.reported_by === who) {
+      await recountAfterTap(deps, slack);
+      return "note_already_confirmed";
+    }
+  }
   if (!r.ok) {
     await slack.request("chat.postMessage", { channel: click.channelId, text: "That note is no longer waiting for you, so nothing changed." });
     return `note_${confirm ? "confirm" : "correct"}_refused`;
@@ -640,6 +661,9 @@ async function handleActionClick(deps: DmDeps, slack: SlackApi, click: ButtonCli
   const who = deps.directory[click.userId];
   if (click.actionId === APPROVE_ACTION_ID) {
     const r = await approveAction(store, click.value, who);
+    if (!r.ok && r.reason === "not_proposed" && who === OWNER && (await store.loadAction(click.value))?.status === "approved") {
+      return "action_already_approved"; // a repeated tap (retry / resumed run): nothing changes, nothing is posted (C2)
+    }
     if (!r.ok) {
       await slack.request("chat.postMessage", { channel: click.channelId, text: r.reason === "not_owner" ? NOT_OWNER_REPLY : "That action is no longer waiting for a decision." });
       return `action_approve_refused_${r.reason}`;

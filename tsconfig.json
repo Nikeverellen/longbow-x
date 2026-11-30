@@ -36,7 +36,8 @@
     "app/**/*.tsx",
     "proxy.ts",
     "next.config.ts",
-    "next-env.d.ts"
+    "next-env.d.ts",
+    "scripts/**/*.ts"
   ],
   "exclude": [
     "node_modules"
