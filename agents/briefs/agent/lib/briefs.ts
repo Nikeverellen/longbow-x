@@ -62,7 +62,7 @@ export async function repBriefing(reader: PersonaReader, outletAsked: string): P
   }
   const o = hits[0]!;
   const wholesaler = wholesalers.find((w) => w.id === o.wholesaler_id)?.name ?? "your wholesaler";
-  const mine = signals.filter((s) => s.outlet_id === o.id && s.status === "confirmed").sort((a, b) => b.heard_at.localeCompare(a.heard_at));
+  const mine = signals.filter((s) => s.outlet_id === o.id && s.status === "confirmed").sort((a, b) => new Date(b.heard_at).getTime() - new Date(a.heard_at).getTime());
   const gaps = [...new Set(mine.flatMap((s) => s.gaps))];
   const points = (summary: string | null) => summary?.replace(/^[^:]+:\s*/, "").replace(/\.$/, "") ?? "";
   const lines = [`*Briefing: ${o.name}, ${o.town}* (via ${wholesaler})`];
@@ -108,9 +108,9 @@ export const RATE_QUESTION = /\b(rate|score|rank|grade|evaluate)\s+(him|her|them
 // ------------------------------------------------------------ Sandra --
 
 export async function wholesalerWeekly(reader: PersonaReader, now = new Date()): Promise<string> {
-  const since = weekStart(now).toISOString();
+  const since = weekStart(now).getTime();
   const [lines, signals] = await Promise.all([wholesalerSessionView(reader), reader.signals()]);
-  const week = signals.filter((s) => s.heard_at >= since);
+  const week = signals.filter((s) => new Date(s.heard_at).getTime() >= since);
   const outlets = new Set(week.map((s) => s.outlet_id).filter(Boolean));
   const head = `*Your weekly field summary*: ${plural(week.length, "note")} on ${plural(outlets.size, "outlet")} this week.`;
   return [head, ...(lines.length ? lines.map((l) => `• ${l}`) : ["• No pattern among your outlets yet."])].join("\n");
