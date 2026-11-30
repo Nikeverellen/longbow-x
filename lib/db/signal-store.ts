@@ -53,6 +53,10 @@ export interface NewSignal {
 
 export interface SignalRow {
   readonly id: string;
+  readonly source?: string;
+  readonly suggested_outlet_id?: string | null;
+  readonly suggested_gap?: Gap | null;
+  readonly updated_at?: string;
   readonly status: string;
   readonly reported_by: string;
   readonly outlet_id: string | null;
@@ -69,7 +73,7 @@ export interface SignalRow {
 }
 
 export interface SignalLabel {
-  readonly kind: "confirm" | "correct";
+  readonly kind: "confirm" | "correct" | "gap_correct" | "file";
   readonly signalId: string;
   readonly originalOutput: unknown;
   readonly change: unknown;
@@ -78,6 +82,24 @@ export interface SignalLabel {
   readonly promptVersion: string | null;
   readonly planId: string | null;
   readonly journeyId: string;
+}
+
+/** Fields a correction rewrites. */
+export interface SignalFields {
+  readonly status: "pending" | "listed";
+  readonly outletId: string | null;
+  readonly topic: string | null;
+  readonly spec: string | null;
+  readonly product: string | null;
+  readonly competitorId: string | null;
+  readonly signalTypes: readonly string[];
+  readonly gaps: readonly Gap[];
+  readonly summary: string;
+  readonly confidence: number;
+  readonly suggestedOutletId: string | null;
+  readonly suggestedGap: Gap | null;
+  readonly model: string;
+  readonly promptVersion: string;
 }
 
 export interface SignalStore {
@@ -92,10 +114,22 @@ export interface SignalStore {
   /** pending → discarded, by its reporter. False if nothing changed. */
   discardSignal(id: string, who: string): Promise<boolean>;
   writeLabel(l: SignalLabel): Promise<void>;
+  /** Rewrites a pending signal after a correction, by its reporter. False if nothing changed. */
+  updateFields(id: string, who: string, f: SignalFields): Promise<boolean>;
+  /** One-tap gap correction, by the reporter, while pending or confirmed. */
+  setGaps(id: string, who: string, gaps: readonly Gap[]): Promise<boolean>;
+  /** The reporter's pending signals, newest first. */
+  listPendingBy(who: string): Promise<SignalRow[]>;
+  /** When the reporter last tapped Correct on this signal (ISO), or null. */
+  lastCorrectionRequest(signalId: string): Promise<string | null>;
+  /** Notes listed for the owner, oldest first. */
+  listListed(territoryId: string): Promise<SignalRow[]>;
+  /** listed → confirmed on an outlet and a gap (the owner files it). False if nothing changed. */
+  fileListed(id: string, outletId: string, gap: Gap, planId: string | null): Promise<boolean>;
 }
 
 const SIGNAL_COLUMNS =
-  "id, status, reported_by, outlet_id, plan_id, summary, spec, competitor_id, signal_types, gaps, original_quote, journey_id, model, prompt_version";
+  "id, source, status, reported_by, outlet_id, plan_id, summary, spec, competitor_id, signal_types, gaps, original_quote, suggested_outlet_id, suggested_gap, journey_id, model, prompt_version, updated_at";
 
 function pgArray(r: unknown): string[] {
   if (Array.isArray(r)) return r as string[];
@@ -109,7 +143,12 @@ function pgArrayLiteral(values: readonly string[]): string {
 }
 
 function toSignal(r: Record<string, unknown>): SignalRow {
-  return { ...(r as unknown as SignalRow), signal_types: pgArray(r.signal_types), gaps: pgArray(r.gaps) as Gap[] };
+  return {
+    ...(r as unknown as SignalRow),
+    signal_types: pgArray(r.signal_types),
+    gaps: pgArray(r.gaps) as Gap[],
+    updated_at: r.updated_at == null ? undefined : new Date(r.updated_at as string).toISOString(),
+  };
 }
 
 // ------------------------------------------------------------------- SQL --
@@ -183,6 +222,63 @@ export class SqlSignalStore implements SignalStore {
       [l.kind, l.signalId, JSON.stringify(l.originalOutput), l.change == null ? null : JSON.stringify(l.change),
         l.who, l.model, l.promptVersion, l.planId, l.journeyId],
     );
+  }
+
+  async updateFields(id: string, who: string, f: SignalFields) {
+    const { rows } = await this.query(
+      `update public.signals set status = $3::public.signal_status, outlet_id = $4, topic = $5, spec = $6, product = $7,
+         competitor_id = $8, signal_types = $9::text[], gaps = $10::public.gap_type[], summary = $11, confidence = $12,
+         suggested_outlet_id = $13, suggested_gap = $14::public.gap_type, model = $15, prompt_version = $16, updated_at = now()
+       where id = $1 and reported_by = $2 and status = 'pending' returning id`,
+      [id, who, f.status, f.outletId, f.topic, f.spec, f.product, f.competitorId, pgArrayLiteral(f.signalTypes),
+        pgArrayLiteral(f.gaps), f.summary, f.confidence, f.suggestedOutletId, f.suggestedGap, f.model, f.promptVersion],
+    );
+    return rows.length === 1;
+  }
+
+  async setGaps(id: string, who: string, gaps: readonly Gap[]) {
+    const { rows } = await this.query(
+      `update public.signals set gaps = $3::public.gap_type[], updated_at = now()
+       where id = $1 and reported_by = $2 and status in ('pending', 'confirmed') returning id`,
+      [id, who, pgArrayLiteral(gaps)],
+    );
+    return rows.length === 1;
+  }
+
+  async listPendingBy(who: string) {
+    const { rows } = await this.query(
+      `select ${SIGNAL_COLUMNS} from public.signals where reported_by = $1 and status = 'pending' order by updated_at desc limit 5`,
+      [who],
+    );
+    return rows.map(toSignal);
+  }
+
+  async lastCorrectionRequest(signalId: string) {
+    const { rows } = await this.query(
+      `select max(created_at) as at from public.labels where subject_table = 'signals' and subject_id = $1
+         and kind = 'correct' and change ->> 'requested' = 'true'`,
+      [signalId],
+    );
+    const at = rows[0]?.at;
+    return at == null ? null : new Date(at as string).toISOString();
+  }
+
+  async listListed(territoryId: string) {
+    const { rows } = await this.query(
+      `select ${SIGNAL_COLUMNS} from public.signals where territory_id = $1 and status = 'listed' order by created_at limit 20`,
+      [territoryId],
+    );
+    return rows.map(toSignal);
+  }
+
+  async fileListed(id: string, outletId: string, gap: Gap, planId: string | null) {
+    const { rows } = await this.query(
+      `update public.signals set status = 'confirmed', outlet_id = $2, gaps = array[$3::public.gap_type], plan_id = $4,
+         confirmed_at = now(), updated_at = now()
+       where id = $1 and status = 'listed' returning id`,
+      [id, outletId, gap, planId],
+    );
+    return rows.length === 1;
   }
 }
 
@@ -266,6 +362,60 @@ export class SupabaseSignalStore implements SignalStore {
         who: l.who, model: l.model, prompt_version: l.promptVersion, plan_id: l.planId, journey_id: l.journeyId,
       }),
     });
+  }
+
+  async updateFields(id: string, who: string, f: SignalFields) {
+    const rows = await this.rest(
+      `signals?id=eq.${encodeURIComponent(id)}&reported_by=eq.${encodeURIComponent(who)}&status=eq.pending`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          status: f.status, outlet_id: f.outletId, topic: f.topic, spec: f.spec, product: f.product,
+          competitor_id: f.competitorId, signal_types: f.signalTypes, gaps: f.gaps, summary: f.summary,
+          confidence: f.confidence, suggested_outlet_id: f.suggestedOutletId, suggested_gap: f.suggestedGap,
+          model: f.model, prompt_version: f.promptVersion, updated_at: new Date().toISOString(),
+        }),
+      },
+    );
+    return rows.length === 1;
+  }
+
+  async setGaps(id: string, who: string, gaps: readonly Gap[]) {
+    const rows = await this.rest(
+      `signals?id=eq.${encodeURIComponent(id)}&reported_by=eq.${encodeURIComponent(who)}&status=in.(pending,confirmed)`,
+      { method: "PATCH", body: JSON.stringify({ gaps, updated_at: new Date().toISOString() }) },
+    );
+    return rows.length === 1;
+  }
+
+  async listPendingBy(who: string) {
+    const rows = await this.rest(
+      `signals?reported_by=eq.${encodeURIComponent(who)}&status=eq.pending&select=${SIGNAL_COLUMNS.replace(/ /g, "")}&order=updated_at.desc&limit=5`,
+    );
+    return rows.map(toSignal);
+  }
+
+  async lastCorrectionRequest(signalId: string) {
+    const rows = await this.rest(
+      `labels?subject_table=eq.signals&subject_id=eq.${encodeURIComponent(signalId)}&kind=eq.correct&change->>requested=eq.true&select=created_at&order=created_at.desc&limit=1`,
+    );
+    return rows[0] ? new Date(rows[0].created_at as string).toISOString() : null;
+  }
+
+  async listListed(territoryId: string) {
+    const rows = await this.rest(
+      `signals?territory_id=eq.${encodeURIComponent(territoryId)}&status=eq.listed&select=${SIGNAL_COLUMNS.replace(/ /g, "")}&order=created_at&limit=20`,
+    );
+    return rows.map(toSignal);
+  }
+
+  async fileListed(id: string, outletId: string, gap: Gap, planId: string | null) {
+    const now = new Date().toISOString();
+    const rows = await this.rest(`signals?id=eq.${encodeURIComponent(id)}&status=eq.listed`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "confirmed", outlet_id: outletId, gaps: [gap], plan_id: planId, confirmed_at: now, updated_at: now }),
+    });
+    return rows.length === 1;
   }
 }
 

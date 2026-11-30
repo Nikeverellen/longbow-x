@@ -1,13 +1,47 @@
 /**
- * Extension point for voice-to-text (VX-05b, test I3). Not built yet.
+ * Voice-to-text through the router (VX-05b, test I3).
  *
- * Plan (spec §5): first choice Mistral Voxtral Mini Transcribe V2 with a
- * context-bias word list (0W-20, dexos2, DX2, garage names); backup GPT-4o mini
- * Transcribe via AI Gateway. It goes through this router like every model call:
- * add a "transcribe" route to routes.json, call it from here, and write the same
- * TraceRow (tokens null, cost from the provider's per-minute price).
+ * First choice: Mistral Voxtral Mini Transcribe, called directly with
+ * MISTRAL_API_KEY like every Mistral model, with a context-bias word list of
+ * product terms and outlet names so "0W-20", "dexos2" and "Müller" come out
+ * as spoken. The model is switchable by config (LONGBOW_TRANSCRIBE_MODEL); the
+ * backup (GPT-4o mini Transcribe via AI Gateway) is one env change away once
+ * it's needed (spec §5: decide on the first run of I3).
+ *
+ * Every call writes one trace row: journey ID, agent, route "transcribe", the
+ * model, prompt version, audio seconds and cost from the per-minute price.
+ * The transcript itself never goes in the trace.
  */
+import { transcribe as sdkTranscribe, gateway } from "ai";
+import { createMistral } from "@ai-sdk/mistral";
+import type { TranscriptionModelV4 } from "@ai-sdk/provider";
 import type { AgentName } from "./config";
+import { MissingProviderKeyError } from "./model";
+import { getDefaultTraceSink, type TraceSink } from "./trace";
+
+export const DEFAULT_TRANSCRIBE_MODEL = "mistral/voxtral-mini-latest";
+/** USD per minute of audio, Mistral's list price for Voxtral Mini Transcribe. */
+export const TRANSCRIBE_PRICE_PER_MINUTE_USD: Readonly<Record<string, number>> = {
+  "mistral/voxtral-mini-latest": 0.003,
+};
+
+/** Product terms and names that recognition should favour (context bias). */
+export const BASE_BIAS_WORDS = ["0W-20", "5W-30", "dexos2", "DX2", "Castrol", "Total", "OEM", "hybrid"];
+
+type Env = Record<string, string | undefined>;
+export type TranscriptionFactory = (modelId: string) => TranscriptionModelV4;
+
+export function defaultTranscriptionFactory(env: Env = process.env): TranscriptionFactory {
+  return (modelId) => {
+    const [provider, ...rest] = modelId.split("/");
+    if (provider === "mistral") {
+      const apiKey = env.MISTRAL_API_KEY?.trim();
+      if (!apiKey) throw new MissingProviderKeyError("mistral", "MISTRAL_API_KEY");
+      return createMistral({ apiKey }).transcription(rest.join("/") as never) as TranscriptionModelV4;
+    }
+    return gateway.transcriptionModel?.(modelId) as TranscriptionModelV4;
+  };
+}
 
 export interface TranscribeRequest {
   agent: AgentName;
@@ -17,13 +51,46 @@ export interface TranscribeRequest {
   mediaType: string;
   /** Product terms and outlet names to bias recognition toward. */
   biasWords?: readonly string[];
+  /** Tests pass a fake. */
+  factory?: TranscriptionFactory;
+  sink?: TraceSink;
+  env?: Env;
+  now?: () => number;
 }
 
 export interface TranscribeResult {
   text: string;
   model: string;
+  durationSeconds: number | null;
 }
 
-export async function transcribe(_request: TranscribeRequest): Promise<TranscribeResult> {
-  throw new Error("transcribe: not built yet (VX-05b). Voice-to-text goes through lib/router.");
+export async function transcribe(request: TranscribeRequest): Promise<TranscribeResult> {
+  const env = request.env ?? process.env;
+  const modelId = env.LONGBOW_TRANSCRIBE_MODEL?.trim() || DEFAULT_TRANSCRIBE_MODEL;
+  const model = (request.factory ?? defaultTranscriptionFactory(env))(modelId);
+  const now = request.now ?? (() => Date.now());
+  const bias = [...new Set([...BASE_BIAS_WORDS, ...(request.biasWords ?? [])])].slice(0, 100);
+  const started = now();
+  const result = await sdkTranscribe({
+    model,
+    audio: request.audio,
+    providerOptions: { mistral: { contextBias: bias, language: "en" } },
+  });
+  const seconds = typeof result.durationInSeconds === "number" ? result.durationInSeconds : null;
+  const perMinute = TRANSCRIBE_PRICE_PER_MINUTE_USD[modelId];
+  await (request.sink ?? getDefaultTraceSink()).write({
+    id: crypto.randomUUID(),
+    journey_id: request.journeyId,
+    agent: request.agent,
+    route: "transcribe",
+    model: result.responses?.[0]?.modelId ? `${modelId.split("/")[0]}/${result.responses[0].modelId}` : modelId,
+    prompt_version: request.promptVersion,
+    input_tokens: null,
+    output_tokens: null,
+    cost_usd: seconds != null && perMinute != null ? (seconds / 60) * perMinute : null,
+    audio_seconds: seconds,
+    latency_ms: Math.max(0, Math.round(now() - started)),
+    created_at: new Date().toISOString(),
+  });
+  return { text: result.text, model: modelId, durationSeconds: seconds };
 }

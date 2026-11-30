@@ -9,13 +9,16 @@ export interface TraceRow {
   id: string;
   journey_id: string;
   agent: AgentName;
-  route: RouteName;
+  /** "transcribe" for voice-to-text, otherwise the language-model route. */
+  route: RouteName | "transcribe";
   /** The model that answered (from the response when the provider reports it). */
   model: string;
   prompt_version: string;
   input_tokens: number | null;
   output_tokens: number | null;
   cost_usd: number | null;
+  /** Seconds of audio, for voice-to-text calls (otherwise absent). */
+  audio_seconds?: number | null;
   latency_ms: number;
   created_at: string;
 }

@@ -20,7 +20,23 @@ const deps: DmDeps = {
   directory: parsePersonaDirectory(process.env.LONGBOW_SLACK_PERSONAS),
   store: () => (store ??= defaultPlanStore()),
   signals: () => (signals ??= defaultSignalStore()),
+  downloadFile,
 };
+
+/** Downloads a private Slack file with the bot token (needs the files:read scope). */
+async function downloadFile(url: string): Promise<Uint8Array> {
+  const token = process.env.SLACK_BOT_TOKEN;
+  if (!token) throw new Error("SLACK_BOT_TOKEN is not set");
+  if (!/^https:\/\/files\.slack\.com\//.test(url)) throw new Error("not a Slack file URL");
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`Slack file download returned HTTP ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+function audioOf(message: SlackMessage) {
+  const a = message.attachments.find((x) => x.type === "audio" || x.mimeType?.startsWith("audio/") || x.mimeType === "video/mp4" && /audio|voice/i.test(x.name ?? ""));
+  return a?.url ? { url: a.url, mimeType: a.mimeType ?? "audio/webm", size: a.size } : undefined;
+}
 
 function inbound(message: SlackMessage, isEdit: boolean, channelType: string) {
   return {
@@ -32,6 +48,7 @@ function inbound(message: SlackMessage, isEdit: boolean, channelType: string) {
     channelId: message.channelId,
     ts: message.ts,
     threadTs: message.threadTs,
+    audio: audioOf(message),
   };
 }
 
@@ -55,9 +72,11 @@ export default slackChannel({
       userId: action.user.id,
       channelId: ctx.slack.channelId,
       messageTs: action.messageTs,
+      selectedOptionValue: action.selectedOptionValue,
     });
   },
   // Nobody can answer an eve approval card: there are none, and none from a shared place.
   onAnswers: () => null,
-  uploadPolicy: "disabled",
+  // Voice notes only (VX-05b); any other file is ignored.
+  uploadPolicy: { maxBytes: 25 * 1024 * 1024, allowedMediaTypes: ["audio/*", "video/mp4", "video/webm"] },
 });
