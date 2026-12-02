@@ -7,6 +7,7 @@ Read this file first, every session. It is the house rules for every coding agen
 A small, new app that proves one loop for the Vercel X application: **the owner builds a Territory Plan from the market and approves it; what the channel hears flows up onto the plan's gaps; actions flow down.** It is not a port of the full Longbow prototype.
 
 - **What to build:** `longbow-vercel-x-prototype-spec.md` (Longbow project docs)
+- **What has been built:** `docs/as-built.md`
 - **What it must do, and the tests:** `longbow-slack-loop-test-brief.md`
 - **The task list:** `longbow-vx-board-tasks.md` (supersedes the spec's §7)
 - **How the factory works:** `longbow-software-factory.md`
